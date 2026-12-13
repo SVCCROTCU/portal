@@ -95,7 +95,18 @@ async function admin(b: any) {
       const [{ seq }] = await t`select nextval('gs_seq') as seq`;
       let [s] = await t`select sid, epoch from gs_sheet where name = ${name}`;
       if (!s) [s] = await t`insert into gs_sheet (name, pos, epoch, seq, nrows) values (${name}, coalesce((select max(pos) + 1 from gs_sheet), 0), 0, ${seq}, 0) returning sid, epoch`;
-      if (!b.append) await t`delete from gs_rows where sid = ${s.sid}`;
+      if (!b.append) {
+        // safety copy of the tab before it is replaced (Admin: restoreNew can put rows back from it)
+        const prev = await t`select r, v from gs_rows where sid = ${s.sid} order by r`;
+        if (prev.length > 1) {
+          const a: any[] = []; for (const x of prev) a[x.r] = x.v; for (let i = 0; i < a.length; i++) if (!a[i]) a[i] = [];
+          const gz = new Uint8Array(await new Response(new Blob([JSON.stringify({ [name]: a })]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+          const bid = 'backup-' + crypto.randomUUID().replace(/-/g, '');
+          await storage.put(bid, gz, 'application/gzip');
+          await t`insert into gs_files (id, folder, name, mime, size) values (${bid}, ${'Backups'}, ${'Before import ' + name + ' ' + new Date().toISOString() + '.json.gz'}, ${'application/gzip'}, ${gz.length})`;
+        }
+        await t`delete from gs_rows where sid = ${s.sid}`;
+      }
       const start = b.append ? Number(b.start || 0) : 0;
       const all = rows.map((v, i) => ({ sid: s.sid, r: start + i, v: t.json((v || []).map((x: any) => enc(dec(x)))), seq })).filter((x) => x.v);
       for (let i = 0; i < all.length; i += 5000) await t`insert into gs_rows ${t(all.slice(i, i + 5000), 'sid', 'r', 'v', 'seq')}`;
