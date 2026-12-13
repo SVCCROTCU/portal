@@ -147,3 +147,31 @@ if "tz" in TXT.split():
             for x in r:
                 if isinstance(x, dict) and "$d" in x: c[_dt.datetime.utcfromtimestamp(x["$d"] / 1000).strftime("%H:%M")] += 1
         print("tz", name, c.most_common(6))
+
+if "tz2" in TXT.split():
+    from collections import Counter
+    import datetime as _dt
+    def ms(x):
+        if isinstance(x, dict) and "$d" in x: return x["$d"], "D"
+        try: return (_dt.datetime.strptime(str(x)[:16], "%Y-%m-%d %H:%M") - _dt.timedelta(hours=8)).replace(tzinfo=_dt.timezone.utc).timestamp() * 1000, "S"
+        except Exception: return None, None
+    for name in ("Notifications", "Messages", "Voice", "Inquiries", "Activity Log", "Email Log", "Scan Log", "Mail Queue"):
+        v = post({"admin": "export", "key": k, "sheet": name}).get("v") or []
+        H = [str(x) for x in v[0]] if v else []
+        j = next((i for i, h in enumerate(H) if h in ("TIMESTAMP", "SENT", "ON", "WHEN", "DATE")), 1)
+        kinds = Counter(ms(r[j])[1] for r in v[1:] if j < len(r))
+        print("tz2", name, H[:3], "col", H[j] if j < len(H) else j, dict(kinds))
+    N = post({"admin": "export", "key": k, "sheet": "Notifications"}).get("v") or []
+    M = post({"admin": "export", "key": k, "sheet": "Messages"}).get("v") or []
+    nt = sorted(t for t, _ in (ms(r[1]) for r in N[1:]) if t)
+    import bisect
+    d = Counter()
+    for r in M[1:]:
+        t, kd = ms(r[1])
+        if not t: continue
+        best = None
+        for h in range(-16, 17):
+            tt = t + h * 3600000; i = bisect.bisect_left(nt, tt - 60000)
+            if i < len(nt) and abs(nt[i] - tt) <= 60000: best = h; break
+        d[(kd, best)] += 1
+    print("tz2 message->notification hour shift:", d.most_common(8))
