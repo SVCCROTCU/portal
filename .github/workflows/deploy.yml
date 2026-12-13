@@ -56,9 +56,9 @@ jobs:
           PAGES_URL="https://$OWNER.github.io/${{ github.event.repository.name }}/"
           CRON_KEY=$(printf '%s' "$SUPABASE_DB_PASSWORD-cron" | sha256sum | cut -c1-40)
           set -o pipefail
-          supabase secrets set --project-ref "$PROJECT_ID" PAGES_URL="$PAGES_URL" SETUP_KEY="$SUPABASE_DB_PASSWORD" CRON_KEY="$CRON_KEY"
+          supabase secrets set --project-ref "$PROJECT_ID" PAGES_URL="$PAGES_URL" SETUP_KEY="$SUPABASE_DB_PASSWORD" CRON_KEY="$CRON_KEY" 2>&1 | tee -a /tmp/server.log
           if [ -n "$GMAIL_USER" ] && [ -n "$GMAIL_APP_PASSWORD" ]; then
-            supabase secrets set --project-ref "$PROJECT_ID" GMAIL_USER="$GMAIL_USER" GMAIL_APP_PASSWORD="$GMAIL_APP_PASSWORD"
+            supabase secrets set --project-ref "$PROJECT_ID" GMAIL_USER="$GMAIL_USER" GMAIL_APP_PASSWORD="$GMAIL_APP_PASSWORD" 2>&1 | tee -a /tmp/server.log
           fi
           supabase functions deploy api --project-ref "$PROJECT_ID" --no-verify-jwt --use-api 2>&1 | tee -a /tmp/server.log
 
