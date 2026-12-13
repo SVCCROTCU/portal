@@ -3016,6 +3016,8 @@ function adminDropCadet(token, sn, mode, reason) {
   setv_(a, p._row, AH, 'DROP TYPE', mode); setv_(a, p._row, AH, 'DROP REASON', reason); setv_(a, p._row, AH, 'DROPPED ON', today_()); setv_(a, p._row, AH, 'DROPPED BY', w.u.name); setv_(a, p._row, AH, 'STATUS', mode);
   log_(ss, mode, w.u.name, p.NAME + ' (' + p['STUDENT NUMBER'] + '): ' + reason); return { ok: true, status: mode };
 }
+// Places taken per company / platoon (the same count the Save button checks), so the edit form can show the open slots.
+function slotInfo(token) { var w = recOnly_(token), c = counts_(w.ss, ''); return { co: c.co, pl: c.pl, g: c.g, pcap: PLATOON_CAP, ccap: COMPANY_CAP, hq: HQ_CAP, ush: USH_EACH }; }
 function adminSaveCadet(token, sn, f, status) {
   var w = recOnly_(token), p = person_(w.ss, String(sn).toUpperCase()); if (!p._row || p.ROLE !== 'CADET') return { ok: false, msg: 'Cadet not found.' };
   f = f || {};
