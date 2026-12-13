@@ -83,7 +83,9 @@ jobs:
         run: |
           sleep 5
           curl -s -m 60 "https://$PROJECT_ID.supabase.co/functions/v1/api?ping=1" -o ping.txt || true
-          curl -s -m 60 -X POST -H 'Content-Type: text/plain' -d '{"fn":"login","args":["NOBODY","x"]}' "https://$PROJECT_ID.supabase.co/functions/v1/api" -o login.txt || true
+          U="https://$PROJECT_ID.supabase.co/functions/v1/api"
+          for i in 1 2; do curl -s -m 120 -w ' [http %{http_code}, %{time_total}s]' -X POST -H 'Content-Type: text/plain' -d '{"fn":"login","args":["NOBODY","x"]}' "$U" >> login.txt || true; echo >> login.txt; done
+          curl -s -m 120 -w ' [http %{http_code}, %{time_total}s]' -X POST -H 'Content-Type: text/plain' -d "{\"admin\":\"list\",\"key\":\"$SUPABASE_DB_PASSWORD\"}" "$U" | head -c 400 >> login.txt || true
           echo "ping: $(head -c 300 ping.txt)"; echo "login: $(head -c 300 login.txt)"
 
       # writes the result to the deploy-status branch (no secrets in it), so the result can be read without opening Actions
@@ -98,7 +100,7 @@ jobs:
             echo "server: ${{ steps.server.outcome }}"
             echo "web: ${{ steps.web.outcome }} ${{ steps.pages.outcome }} ${{ steps.pages.outputs.page_url }}"
             echo "ping: $(head -c 300 ping.txt 2>/dev/null)"
-            echo "login test: $(head -c 300 login.txt 2>/dev/null)"
+            echo "login test: $(head -c 900 login.txt 2>/dev/null)"
             echo "--- database log"; tail -n 40 /tmp/db.log 2>/dev/null
             echo "--- server log"; tail -n 40 /tmp/server.log 2>/dev/null
           } > /tmp/raw.txt 2>&1 || true
