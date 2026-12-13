@@ -1,0 +1,105 @@
+name: Deploy portal
+# Every push to main: builds the server and the web page and puts them online.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build
+        id: build
+        run: node tools/build.mjs
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Database
+        id: db
+        run: |
+          supabase link --project-ref "$PROJECT_ID" --password "$SUPABASE_DB_PASSWORD"
+          supabase db push --linked --include-all --password "$SUPABASE_DB_PASSWORD"
+
+      - name: Server
+        id: server
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')
+          PAGES_URL="https://$OWNER.github.io/${{ github.event.repository.name }}/"
+          CRON_KEY=$(printf '%s' "$SUPABASE_DB_PASSWORD-cron" | sha256sum | cut -c1-40)
+          supabase secrets set --project-ref "$PROJECT_ID" PAGES_URL="$PAGES_URL" SETUP_KEY="$SUPABASE_DB_PASSWORD" CRON_KEY="$CRON_KEY"
+          if [ -n "$GMAIL_USER" ] && [ -n "$GMAIL_APP_PASSWORD" ]; then
+            supabase secrets set --project-ref "$PROJECT_ID" GMAIL_USER="$GMAIL_USER" GMAIL_APP_PASSWORD="$GMAIL_APP_PASSWORD"
+          fi
+          supabase functions deploy api --project-ref "$PROJECT_ID" --no-verify-jwt --use-api
+
+      - name: Web page
+        id: web
+        run: |
+          mkdir -p _site
+          cp -r web/* _site/
+          sed -i "s#__API_URL__#https://$PROJECT_ID.supabase.co/functions/v1/api#g" _site/index.html _site/data.html
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: pages
+        uses: actions/deploy-pages@v4
+
+      - name: Check
+        id: check
+        if: always()
+        run: |
+          sleep 5
+          curl -s -m 60 "https://$PROJECT_ID.supabase.co/functions/v1/api?ping=1" -o ping.txt || true
+          curl -s -m 60 -X POST -H 'Content-Type: text/plain' -d '{"fn":"login","args":["NOBODY","x"]}' "https://$PROJECT_ID.supabase.co/functions/v1/api" -o login.txt || true
+          echo "ping: $(head -c 300 ping.txt)"; echo "login: $(head -c 300 login.txt)"
+
+      # writes the result to the deploy-status branch (no secrets in it), so the result can be read without opening Actions
+      - name: Save status
+        if: always()
+        run: |
+          {
+            echo "commit: ${{ github.sha }}"
+            echo "time: $(date -u +%FT%TZ)"
+            echo "build: ${{ steps.build.outcome }}"
+            echo "database: ${{ steps.db.outcome }}"
+            echo "server: ${{ steps.server.outcome }}"
+            echo "web: ${{ steps.web.outcome }} ${{ steps.pages.outcome }} ${{ steps.pages.outputs.page_url }}"
+            echo "ping: $(head -c 300 ping.txt 2>/dev/null)"
+            echo "login test: $(head -c 300 login.txt 2>/dev/null)"
+          } > /tmp/status.txt
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git fetch origin deploy-status:deploy-status 2>/dev/null || true
+          git checkout --orphan st 2>/dev/null; git rm -rq --cached . 2>/dev/null || true
+          cp /tmp/status.txt status.txt
+          git add -f status.txt && git commit -qm "deploy status ${{ github.sha }}" && git push -qf origin HEAD:deploy-status

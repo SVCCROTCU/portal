@@ -55,7 +55,8 @@ export class Store {
 class Ctx {
   constructor(store, env, req) {
     this.store = store; this.env = env; this.req = req;
-    this.view = new Map(); for (const b of store.bySid.values()) this.view.set(b.name, b);
+    this.view = new Map(); this.ver = {}; for (const b of store.bySid.values()) { this.view.set(b.name, b); this.ver[b.name] = b.epoch + ':' + b.seq; }
+    this.listSig = store.names().join('\n');
     this.order = store.names();
     this.needs = []; this.read = new Set(); this.readList = false;
     this.work = {}; this.dirty = {}; this.structural = {}; this.metaPatch = {}; this.created = {}; this.dropped = []; this.renamed = [];
@@ -113,7 +114,7 @@ class Ctx {
   // mail
   mailLeft() { const q = Number(this.env.MAIL_QUOTA || 450); return this.env.MAIL_OK ? q - Number(this.props[this.mailKey] || 0) - this.mails.length : 0; }
   mail(m) { this.mails.push(m); }
-  backup(name) { this.backups.push(name); }
+  backup(name, folder) { const id = 'backup-' + crypto.randomUUID().replace(/-/g, ''); this.uploads.push({ id, folder: folder || '', name: name + '.json.gz', mime: 'application/gzip', bytes: null, size: 0, created: Date.now(), backup: true }); this.backups.push(id); return id; }
   hasWrites() {
     return Object.keys(this.dirty).length || Object.keys(this.metaPatch).length || Object.keys(this.created).length || this.dropped.length || this.renamed.length ||
       Object.keys(this.cacheWrites).length || Object.keys(this.propsDirty).length || this.triggersDirty || this.mails.length || this.uploads.length || this.fileDeletes.length || Object.keys(this.fileRenames).length || this.backups.length;
@@ -121,9 +122,11 @@ class Ctx {
 }
 
 export class Runner {
-  constructor(sql, env, create, storage, mailer) { this.sql = sql; this.env = env; this.create = create; this.store = new Store(); this.storage = storage; this.mailer = mailer; this.syncing = null; this.mx = Promise.resolve(); }
+  constructor(sql, env, create, storage, mailer) { this.sql = sql; this.env = env; this.create = create; this.store = new Store(); this.storage = storage; this.mailer = mailer; this.syncing = null; this.mx = Promise.resolve(); this.cx = Promise.resolve(); }
   // every change to the in-memory copy goes through this queue, one at a time
   locked(f) { const p = this.mx.then(f, f); this.mx = p.catch(() => { }); return p; }
+  // only one saving transaction at a time per server instance (so a saving transaction never waits for a free connection)
+  saving(f) { const p = this.cx.then(f, f); this.cx = p.catch(() => { }); return p; }
 
   async satisfy(sql, req, needs) {
     const sheets = new Set(), cache = new Set(), fmeta = new Set(), fdata = new Set(), dirs = new Set();
@@ -163,14 +166,15 @@ export class Runner {
     await this.sync(this.sql);
     let out = await this.attempt(this.sql, req, fn);
     if (!out.ctx.hasWrites()) return out;
-    out = await this.sql.begin(async (tx) => {
+    out = await this.saving(() => this.sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(${LOCK_ID})`;
-      const st = await this.sync(tx);
-      const stale = [...out.ctx.read].some((n) => st.changed.has(n)) || (st.listChanged && (out.ctx.readList || Object.keys(out.ctx.created).length));
+      await this.sync(tx);
+      const c = out.ctx, now = (n) => { const b = this.store.byName(n); return b ? b.epoch + ':' + b.seq : 'gone'; };
+      const stale = [...c.read].some((n) => !c.created[n] && now(n) !== c.ver[n]) || (this.store.names().join('\n') !== c.listSig && (c.readList || Object.keys(c.created).length || c.dropped.length || c.renamed.length));
       if (stale) { out = await this.attempt(tx, req, fn); if (!out.ctx.hasWrites()) return out; }
       out.apply = await this.flush(tx, out.ctx);
       return out;
-    });
+    }));
     if (out.apply) await this.locked(() => out.apply.forEach((f) => f()));
     await this.after(out.ctx);
     return out;
@@ -179,7 +183,7 @@ export class Runner {
   async flush(tx, ctx) {
     const [{ seq }] = await tx`select nextval('gs_seq') as seq`; const S = Number(seq), apply = [], store = this.store;
     // files first (the rows may point to them)
-    for (const u of ctx.uploads) { await this.storage.put(u.id, u.bytes, u.mime); await tx`insert into gs_files (id, folder, name, mime, size) values (${u.id}, ${u.folder}, ${u.name}, ${u.mime}, ${u.size})`; }
+    for (const u of ctx.uploads) { if (!u.backup) await this.storage.put(u.id, u.bytes, u.mime); await tx`insert into gs_files (id, folder, name, mime, size) values (${u.id}, ${u.folder}, ${u.name}, ${u.mime}, ${u.size})`; }
     for (const [id, n] of Object.entries(ctx.fileRenames)) await tx`update gs_files set name = ${n} where id = ${id}`;
     if (ctx.fileDeletes.length) await tx`delete from gs_files where id = any(${ctx.fileDeletes})`;
     if (ctx.dropped.length) await tx`delete from gs_sheet where sid = any(${ctx.dropped}::bigint[])`;
@@ -234,18 +238,19 @@ export class Runner {
     const jobs = [];
     for (const id of ctx.fileDeletes) jobs.push(this.storage.del(id).catch(() => { }));
     for (const m of ctx.mails) jobs.push(this.mailer(m).catch((e) => console.error('mail failed', e && e.message)));
-    for (const name of ctx.backups) jobs.push(this.backup(name).catch((e) => console.error('backup failed', e && e.message)));
+    for (const id of ctx.backups) jobs.push(this.backup(id).catch((e) => console.error('backup failed', e && e.message)));
     const all = Promise.all(jobs);
     // emails are sent after the answer goes back, when the platform allows it
     if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime.waitUntil) EdgeRuntime.waitUntil(all); else await all;
   }
 
-  // nightly backup: every tab as JSON in Storage (backups/...)
-  async backup(name) {
+  // nightly backup: every tab as gzipped JSON in Storage (listed in the Backups folder like the old Drive copies)
+  async backup(id) {
     const sheets = await this.sql`select sid, name from gs_sheet order by pos`;
     const out = {};
     for (const s of sheets) { const rows = await this.sql`select r, v from gs_rows where sid = ${s.sid} order by r`; const a = []; for (const x of rows) a[x.r] = x.v; for (let i = 0; i < a.length; i++) if (!a[i]) a[i] = []; out[s.name] = a; }
-    const bytes = new TextEncoder().encode(JSON.stringify(out));
-    await this.storage.put('backups/' + String(name).replace(/[^\w .+-]/g, '_') + '.json', bytes, 'application/json');
+    const gz = new Uint8Array(await new Response(new Blob([JSON.stringify(out)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+    await this.storage.put(id, gz, 'application/gzip');
+    await this.sql`update gs_files set size = ${gz.length} where id = ${id}`;
   }
 }

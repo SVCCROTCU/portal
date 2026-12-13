@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SVCCROTCU Portal: Download data</title>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f4f5f0;color:#1d2419}
+header{background:#1f3d17;color:#fff;padding:18px 20px}header h1{margin:0;font-size:20px;letter-spacing:.5px}header p{margin:4px 0 0;color:#cfe3bf;font-size:13px}
+main{max-width:860px;margin:20px auto;padding:0 16px}
+.card{background:#fff;border:1px solid #d5d9cd;border-radius:12px;padding:18px;margin-bottom:16px}
+label{display:block;font-size:13px;color:#667060;margin:10px 0 4px}input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #d5d9cd;border-radius:8px;font-size:15px}
+button{background:#3b5a2a;color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:14px;cursor:pointer;margin:10px 8px 0 0}button.alt{background:#e8ecdf;color:#1d2419}button:disabled{opacity:.5}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px;border-bottom:1px solid #e6e9df;text-align:left}td:last-child{text-align:right}
+#msg{margin-top:10px;font-size:14px}.err{color:#c0392b}.ok{color:#2e7d32}.hide{display:none}
+</style></head><body>
+<header><h1>SVCCROTCU Portal: Download data</h1><p>For the Admin Officer only. Every tab of the portal can be downloaded as Excel.</p></header>
+<main>
+<section class="card" id="vLogin">
+  <label for="u">Admin Officer username</label><input id="u" autocomplete="username">
+  <label for="p">Password</label><input id="p" type="password" autocomplete="current-password">
+  <button id="go">Log in</button>
+  <div id="msg"></div>
+</section>
+<section class="card hide" id="vData">
+  <button id="all">Download ALL tabs (one Excel file)</button><button class="alt" id="grades">Download GRADES only</button><button class="alt" id="out">Log out</button>
+  <div id="msg2"></div>
+  <table id="tbl"><thead><tr><th>Tab</th><th>Rows</th><th></th></tr></thead><tbody></tbody></table>
+</section>
+</main>
+<script src="xlsx.full.min.js"></script>
+<script>
+var API_URL = "__API_URL__", TOKEN = "", $ = function (i) { return document.getElementById(i); };
+function post(b) { return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(b) }).then(function (r) { return r.json(); }).then(function (j) { if (j.e) throw new Error(j.e); return j.v; }); }
+function say(id, t, ok) { $(id).className = ok ? 'ok' : 'err'; $(id).textContent = t; }
+$('go').onclick = function () {
+  say('msg', 'Logging in...', true);
+  post({ fn: 'login', args: [$('u').value.trim(), $('p').value] }).then(function (r) {
+    if (!r || !r.ok) throw new Error((r && r.msg) || 'Wrong username or password.');
+    TOKEN = r.token; return list();
+  }).catch(function (e) { say('msg', e.message); });
+};
+function list() {
+  return post({ admin: 'list', token: TOKEN }).then(function (l) {
+    $('vLogin').classList.add('hide'); $('vData').classList.remove('hide');
+    var tb = document.querySelector('#tbl tbody'); tb.innerHTML = '';
+    l.forEach(function (s) { var tr = document.createElement('tr'); tr.innerHTML = '<td></td><td>' + Math.max(0, s.rows - 1) + '</td><td><button class="alt">Download</button></td>'; tr.firstChild.textContent = s.name; tr.querySelector('button').onclick = function () { dl([s.name], s.name); }; tb.appendChild(tr); });
+    window.TABS = l.map(function (s) { return s.name; });
+  });
+}
+function val(x) { return x && typeof x === 'object' && '$d' in x ? new Date(x.$d) : x; }
+function dl(names, file) {
+  var wb = XLSX.utils.book_new(), i = 0;
+  say('msg2', 'Preparing...', true);
+  var next = function () {
+    if (i >= names.length) { XLSX.writeFile(wb, 'SVCC ' + file + ' ' + new Date().toISOString().slice(0, 10) + '.xlsx'); say('msg2', 'Downloaded.', true); return; }
+    var n = names[i++]; say('msg2', 'Getting ' + n + ' (' + i + ' of ' + names.length + ')...', true);
+    return post({ admin: 'export', token: TOKEN, sheet: n }).then(function (rows) {
+      var ws = XLSX.utils.aoa_to_sheet(rows.map(function (r) { return r.map(val); }), { cellDates: true });
+      XLSX.utils.book_append_sheet(wb, ws, n.replace(/[\\\/\?\*\[\]:]/g, ' ').slice(0, 31)); return next();
+    });
+  };
+  Promise.resolve(next()).catch(function (e) { say('msg2', e.message); });
+}
+$('all').onclick = function () { dl(window.TABS || [], 'Portal data'); };
+$('grades').onclick = function () { dl(['GRADES'], 'Grades'); };
+$('out').onclick = function () { post({ fn: 'logout', args: [TOKEN] }).catch(function () { }); TOKEN = ''; $('vData').classList.add('hide'); $('vLogin').classList.remove('hide'); };
+</script>
+</body></html>

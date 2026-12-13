@@ -101,6 +101,18 @@ async function admin(b: any) {
     });
     return { v: { ok: true } };
   }
+  if (b.admin === 'props') { // settings copied from the old Apps Script project
+    const skip = /^(SS|__TRIGGERS|AUX_.*|TH_.*)$/;
+    for (const [k, v] of Object.entries(b.props || {})) if (!skip.test(k)) await sql`insert into gs_kv (scope, k, v) values ('P', ${k}, ${String(v)}) on conflict (scope, k) do update set v = excluded.v`;
+    return { v: { ok: true } };
+  }
+  if (b.admin === 'file') { // a file copied from Google Drive; it keeps its Drive ID so the records still point to it
+    const id = String(b.id || '').replace(/[^\w-]/g, ''); if (!id) return { e: 'No file id.' };
+    const bin = atob(String(b.data || '')); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    await storage.put(id, u, b.mime || 'application/octet-stream');
+    await sql`insert into gs_files (id, folder, name, mime, size) values (${id}, ${String(b.folder || '')}, ${String(b.name || 'file')}, ${String(b.mime || 'application/octet-stream')}, ${u.length}) on conflict (id) do update set folder = excluded.folder, name = excluded.name, mime = excluded.mime, size = excluded.size`;
+    return { v: { ok: true } };
+  }
   if (b.admin === 'delete') { await sql`delete from gs_sheet where name = ${b.sheet}`; return { v: { ok: true } }; }
   if (b.admin === 'setup') return call('setup', []);
   return { e: 'Unknown admin action.' };

@@ -357,13 +357,13 @@ export function makeServices(ctx) {
       setName: function (n) { ctx.fileRename(id, n); return this; },
       setSharing: function () { return this; }, setDescription: function () { return this; }, getDescription: function () { return ''; },
       moveTo: function (f) { return this; }, addEditor: function () { return this; }, removeEditor: function () { return this; }, getEditors: function () { return []; }, setDomainEdit: function () { return this; },
-      makeCopy: function (name, folder) { if (id === 'MAIN') { ctx.backup(name); return mkFile('BACKUP'); } var f = ctx.fileGet(id); return (folder || mkFolder('')).createFile(new Blob(f.bytes, f.mime, name || f.name)); }
+      makeCopy: function (name, folder) { if (id === 'MAIN') return mkFile(ctx.backup(name, folder ? folder._path : '')); var f = ctx.fileGet(id); return (folder || mkFolder('')).createFile(new Blob(f.bytes, f.mime, name || f.name)); }
     };
   };
   var iter = function (a) { var i = 0; return { hasNext: function () { return i < a.length; }, next: function () { return a[i++]; } }; };
   var mkFolder = function (path) {
     return {
-      getId: function () { return 'folder:' + path; }, getName: function () { return path.split('/').pop() || 'root'; }, setName: function () { return this; },
+      _path: path, getId: function () { return 'folder:' + path; }, getName: function () { return path.split('/').pop() || 'root'; }, setName: function () { return this; },
       getFoldersByName: function (n) { return iter([mkFolder(path ? path + '/' + n : n)]); },
       createFolder: function (n) { return mkFolder(path ? path + '/' + n : n); },
       getParents: function () { return iter([mkFolder(path.split('/').slice(0, -1).join('/'))]); },
@@ -394,7 +394,7 @@ export function makeServices(ctx) {
       everyHours: function (n) { t.every = n * 3600000; return b; }, everyMinutes: function (n) { t.every = n * 60000; return b; }, everyDays: function (n) { t.every = n * 86400000; return b; }, everyWeeks: function (n) { t.every = n * 7 * 86400000; return b; },
       atHour: function (n) { t.hour = n; return b; }, nearMinute: function () { return b; }, onWeekDay: function () { return b; }, inTimezone: function () { return b; }, onMonthDay: function () { return b; },
       forSpreadsheet: function () { t.sheetEvent = true; return b; }, onEdit: function () { return b; }, onChange: function () { return b; }, onOpen: function () { return b; }, onFormSubmit: function () { return b; },
-      create: function () { if (t.sheetEvent) return trigObj(t); t.id = randomUUID(); if (t.every && !t.at) t.at = Date.now() + t.every; ctx.triggers.push(t); ctx.triggersDirty = true; return trigObj(t); }
+      create: function () { if (t.sheetEvent) return trigObj(t); t.id = randomUUID(); if (t.every && !t.at && t.hour === undefined) t.at = Date.now() + t.every; ctx.triggers.push(t); ctx.triggersDirty = true; return trigObj(t); }
     };
     return b;
   };
