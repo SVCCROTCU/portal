@@ -149,6 +149,46 @@ async function admin(b: any) {
     });
     return { v: { ok: true, removed: n } };
   }
+  if (b.admin === 'backups') { const r = await sql`select id, name, size, created from gs_files where id like 'backup-%' order by created`; return { v: r.map((x: any) => ({ id: x.id, name: x.name, size: x.size, created: x.created })) }; }
+  if (b.admin === 'restoreNew') { // from a backup: puts back rows missing now and fills cells that are empty now (rows matched by key columns); nothing that has a value is changed or removed
+    const gz = await storage.get(String(b.id || ''));
+    const all = JSON.parse(await new Response(new Blob([gz as any]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    const res: any = {}; const blank = (x: any) => x === '' || x === null || x === undefined;
+    for (const [name, keys] of Object.entries(b.sheets || {}) as [string, string[]][]) {
+      const old: any[][] = all[name] || []; if (old.length < 2) { res[name] = { backup: Math.max(old.length - 1, 0), added: 0, filled: 0 }; continue; }
+      await sql.begin(async (t: any) => {
+        await t`select pg_advisory_xact_lock(7701)`;
+        const [s] = await t`select sid from gs_sheet where name = ${name}`; if (!s) { res[name] = { e: 'no tab' }; return; }
+        const cur = await t`select r, v from gs_rows where sid = ${s.sid} order by r`;
+        const head: any[] = cur.length && cur[0].r === 0 ? cur[0].v : old[0];
+        const hs = head.map((h: any) => String(h).trim()), oh = old[0].map((h: any) => String(h).trim());
+        const pos = hs.map((h: string) => oh.indexOf(h)), kc = keys.map((k) => hs.indexOf(k));
+        if (kc.some((j) => j < 0)) { res[name] = { e: 'key column missing' }; return; }
+        const conv = (v: any[]) => pos.map((j: number) => (j < 0 ? '' : v[j] ?? ''));
+        const kOf = (v: any[]) => kc.map((j) => JSON.stringify(v[j] ?? '')).join('|');
+        const now = new Map<string, any>(); for (const x of cur) if (x.r > 0 && !kc.every((j) => blank((x.v || [])[j]))) now.set(kOf(x.v || []), x);
+        const add: any[][] = [], upd: any[] = []; let filled = 0;
+        for (const v0 of old.slice(1)) {
+          if (!v0) continue; const v = conv(v0); if (kc.every((j) => blank(v[j]))) continue;
+          const c = now.get(kOf(v));
+          if (!c) { add.push(v); now.set(kOf(v), { r: -1, v }); continue; }
+          if (c.r < 0) continue;
+          const nv = (c.v || []).slice(); let ch = false;
+          for (let j = 0; j < v.length; j++) if (blank(nv[j]) && !blank(v[j])) { nv[j] = v[j]; ch = true; filled++; }
+          if (ch) { c.v = nv; upd.push(c); }
+        }
+        if (!b.dry && (add.length || upd.length)) {
+          const [{ seq }] = await t`select nextval('gs_seq') as seq`;
+          for (const c of upd) await t`update gs_rows set v = ${t.json(c.v)}, seq = ${seq} where sid = ${s.sid} and r = ${c.r}`;
+          const [{ n }] = await t`select coalesce(max(r) + 1, 0) as n from gs_rows where sid = ${s.sid}`;
+          if (add.length) await t`insert into gs_rows ${t(add.map((v, i) => ({ sid: s.sid, r: Number(n) + i, v: t.json(v), seq })), 'sid', 'r', 'v', 'seq')}`;
+          await t`update gs_sheet set epoch = epoch + 1, seq = ${seq}, nrows = ${Number(n) + add.length} where sid = ${s.sid}`;
+        }
+        res[name] = { backup: old.length - 1, now: cur.length - 1, added: add.length, rowsFilled: upd.length, cellsFilled: filled, dry: !!b.dry };
+      });
+    }
+    return { v: res };
+  }
   if (b.admin === 'registrar') { // the Admin Officer uploads the registrar's list (Excel): it replaces the REGISTRAR tab, then the cadets are checked against it
     const rows: any[][] = (Array.isArray(b.rows) ? b.rows : []).filter((r: any) => Array.isArray(r)).map((r: any[]) => r.map((x) => (x == null ? '' : String(x).trim())));
     const h = rows[0] || [], cs = h.findIndex((x) => /STUDENT\s*(NO|NUM|#)/i.test(x)), cn = h.findIndex((x) => /^\s*NAME/i.test(x));

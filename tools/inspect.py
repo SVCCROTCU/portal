@@ -65,3 +65,18 @@ if "photos" in open("tools/inspect.txt").read():
         if "e" in r or not r.get("v", {}).get("left"): break
 if "setup" in open("tools/inspect.txt").read():
     r = post({"admin": "setup", "key": k}); print("\nsetup:", "ok" if "v" in r else "error: " + str(r.get("e"))[:200])
+
+TXT = open("tools/inspect.txt").read()
+if "backups" in TXT:
+    r = post({"admin": "backups", "key": k})
+    print("\nbackups:"); [print(" ", x.get("id"), x.get("name"), x.get("size"), x.get("created")) for x in r.get("v", [])] if "v" in r else print(r)
+RESTORE = {"Tasks": ["ID"], "Task Comments": ["ID"], "Notifications": ["ID"], "ATTENDANCE": ["STUDENT NUMBER"], "Officer Attendance": ["TD", "STUDENT NUMBER"],
+           "Staff Attendance": ["TD", "USERNAME"], "Special Attendance": ["TD", "EVENT", "STUDENT NUMBER"], "Time In-Out": ["TD", "STUDENT NUMBER"],
+           "APTITUDE LOG": ["TIMESTAMP", "STUDENT NUMBER", "CODE"], "Lecture Attendance": ["LECTURE ID", "STUDENT NUMBER"]}
+import re as _re
+m = _re.search(r"^restore(-dry)? (backup-[0-9a-z]+)", TXT, _re.M)
+if m:
+    r = post({"admin": "restoreNew", "key": k, "id": m.group(2), "sheets": RESTORE, "dry": bool(m.group(1))})
+    print("\nrestore" + (m.group(1) or "") + ":")
+    for n, x in (r.get("v") or {}).items(): print(" ", n, x)
+    if "v" not in r: print(r)
