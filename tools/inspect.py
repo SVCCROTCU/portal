@@ -35,8 +35,9 @@ if v:
     print("STATUS:", dict(collections.Counter(str(g(r, "STATUS")) for r in rows)))
     print("TEAM ROLE:", dict(collections.Counter(str(g(r, "TEAM ROLE")) for r in rows)))
     print("dup IDs:", len(ids) - len(set(str(x) for x in ids)))
-print("\n== Error Log (last 60, masked) ==")
+print("\n== Error Log (not SLOW, last 40, masked) ==")
 e = post({"admin": "export", "key": k, "sheet": "Error Log"}).get("v", [])
-for r in e[-60:]:
-    st = r[0]; st = st if not isinstance(st, dict) else st.get("$d")
-    print(mask(st), "|", r[1] if len(r) > 1 else "", "|", r[3] if len(r) > 3 else "", "|", mask(r[4] if len(r) > 4 else ""))
+def ts(x): return x if not isinstance(x, dict) else "d" + str(x.get("$d"))
+print("by fn/type (last 400):", dict(collections.Counter("%s/%s" % (r[1] if len(r) > 1 else "", r[3] if len(r) > 3 else "") for r in e[-400:])))
+for r in [r for r in e[1:] if len(r) > 3 and r[3] != "SLOW"][-40:]:
+    print(ts(r[0]), "|", r[1], "|", r[3], "|", mask(r[4] if len(r) > 4 else ""), "|", mask(r[6] if len(r) > 6 else "")[:200])
