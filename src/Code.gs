@@ -33,7 +33,7 @@ var AH = ['NR', 'LN', 'GN', 'MN', 'MI', 'STUDENT NUMBER', 'NAME', 'COURSE', 'GEN
 var DROP_TYPES = ['DROPPED', 'NOT RETURNING']; // DROPPED = enrolled but stopped (personal reasons...). NOT RETURNING = from the old list but did not enrol / register. Both stop attendance and free the platoon slot.
 var PH_HEAD = ['USERNAME', 'PHOTO', 'UPDATED'];
 var ADM_HEAD = ['USERNAME', 'NAME', 'EMAIL', 'POSITION', 'PASSWORD (type it here; it is hashed and erased)', 'STATUS', 'RANK'];
-var ANN_HEAD = ['ID', 'TIMESTAMP', 'TYPE', 'BATTALION', 'COMPANY', 'PLATOON', 'TITLE', 'BODY', 'BY', 'BY ROLE', 'STATUS', 'REVIEWED BY', 'REVIEWED ON', 'IMAGE']; // TYPE: OFFICIAL / UNIT. STATUS: PUBLISHED / PENDING / REJECTED / REMOVED
+var ANN_HEAD = ['ID', 'TIMESTAMP', 'TYPE', 'BATTALION', 'COMPANY', 'PLATOON', 'TITLE', 'BODY', 'BY', 'BY ROLE', 'STATUS', 'REVIEWED BY', 'REVIEWED ON', 'IMAGE', 'FILE']; // TYPE: OFFICIAL / UNIT. STATUS: PUBLISHED / PENDING / REJECTED / REMOVED
 var VOICE_HEAD = ['ID', 'TIMESTAMP', 'STUDENT NUMBER', 'NAME', 'BATTALION', 'COMPANY', 'PLATOON', 'TYPE', 'TO', 'TEXT', 'STATUS', 'REVIEWED BY', 'REVIEWED ON', 'ANONYMOUS', 'CATEGORY']; // TYPE: SHOUT-OUT / SUGGESTION / COMPLAINT (with a CATEGORY). STATUS: PENDING / APPROVED / REJECTED
 var INQ_HEAD = ['ID', 'TIMESTAMP', 'STUDENT NUMBER', 'NAME', 'BATTALION', 'COMPANY', 'PLATOON', 'CATEGORY', 'SUBJECT', 'STATUS', 'ASSIGNED TO', 'LAST UPDATE', 'ENDORSED BY', 'ENDORSED ROLE', 'ENDORSED ON', 'FROM ROLE']; // STATUS: OPEN / ANSWERED / FORWARDED / CLOSED
 var TASK_HEAD = ['ID', 'CREATED', 'ASSIGNED BY', 'ASSIGNED BY SN', 'OFFICER SN', 'OFFICER NAME', 'COMPANY', 'TITLE', 'DETAILS', 'DATE ASSIGNED', 'DUE DATE', 'STATUS', 'PROGRESS', 'ACCOMPLISHMENT', 'SUBMITTED ON', 'VERIFIED BY', 'VERIFIED ON', 'REMARKS', 'PARENT ID', 'ENTERED BY', 'TEAM ID', 'TEAM ROLE', 'ACKNOWLEDGED ON']; // ENTERED BY: filled when the Cadet Officer typed the task himself / herself. STATUS: ASSIGNED / IN PROGRESS / SUBMITTED / VERIFIED / RETURNED
@@ -53,7 +53,7 @@ var SV_HEAD = ['ID', 'DATE', 'ROUND', 'KEY'].concat(SV_B.map(function (x, i) { r
 var RATE_TXT = '5 Outstanding, 4 Excellent, 3 Satisfactory, 2 Poor, 1 Very Poor';
 var EVAL_HEAD = ['ID', 'TIMESTAMP', 'OFFICER SN', 'OFFICER NAME', 'TD'].concat(EVAL_CRIT.slice(0, 4), ['AVERAGE', 'REMARKS', 'RECOMMENDATION', 'SHOW TO OFFICER', 'BY', 'UPDATED', 'NEEDS IMPROVEMENT', 'STRENGTHS'], EVAL_CRIT.slice(4));
 var MSG_HEAD = ['INQUIRY ID', 'TIMESTAMP', 'FROM', 'FROM ROLE', 'TEXT', 'FROM SN'];
-var CONTENT_HEAD = ['SECTION', 'TITLE', 'TEXT']; // SECTION: MISSION / OBJECTIVES (Vision and Core Values can be added later)
+var CONTENT_HEAD = ['SECTION', 'TITLE', 'TEXT', 'IMAGE']; // SECTION: MISSION / OBJECTIVES (Vision and Core Values can be added later)
 var INQ_CATS = ['Attendance', 'Aptitude (merits / demerits)', 'Quizzes and exams', 'Grades', 'Registration / hard copy', 'Others'];
 var ACC = ['USERNAME', 'SALT', 'HASH', 'ROLE', 'NAME', 'EMAIL', 'CREATED', 'LAST LOGIN', 'CLASS', 'APPROVED']; // CLASS: 1ST / 2ND (Cadet Officers). APPROVED: YES / NO (Training Staff and all Cadet Officers need approval)
 var ATT_HEAD = ['STUDENT NUMBER', 'NAME', 'BATTALION', 'COMPANY', 'PLATOON'];
@@ -125,7 +125,7 @@ function stamp_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:m
 // Google Sheets refuses to delete ALL the non-frozen rows ("it is not possible to delete all non-frozen rows"): add one spare row first, then delete.
 function delRows_(s, r, n) { n = n || 1; if (r + n - 1 >= s.getMaxRows() && r <= s.getFrozenRows() + 1) s.insertRowsAfter(s.getMaxRows(), 1); s.deleteRows(r, n); }
 function delRow_(s, r) { delRows_(s, r, 1); }
-function nmFmt_(n) { n = String(n || '').trim(); if (!n || n.indexOf(',') < 0) return n; var a = n.split(','), L = a[0].trim().split(/\s+/), rk = ''; if (L.length > 1 && (/\//.test(L[0]) || /^(GEN|COL|LTC|MAJ|CPT|LT|1LT|2LT|CSM|SGM|MSG|SFC|SSG|SGT|CPL|PFC|PVT|CDT)$/.test(L[0]))) rk = L.shift(); var F = a.slice(1).join(' ').trim().split(/\s+/); if (F.length > 1 && /^[A-Z]\.?$/.test(F[F.length - 1])) F.pop(); var tc = function (x) { return x.toLowerCase().replace(/(^|[\s-])([a-z])/g, function (m, p, c) { return p + c.toUpperCase(); }); }; return (rk ? rk + ' ' : '') + tc(F.join(' ')) + ' ' + tc(L.join(' ')); }
+function nmFmt_(n) { n = String(n || '').trim(); var sx = '', m = n.match(/^(.*?)(\s*\([^()]*\))$/); if (m && m[1].indexOf(',') >= 0) { n = m[1].trim(); sx = m[2]; } if (!n || n.indexOf(',') < 0) return n + sx; var a = n.split(','), L = a[0].trim().split(/\s+/), rk = ''; if (L.length > 1 && (/\//.test(L[0]) || /^(GEN|COL|LTC|MAJ|CPT|LT|1LT|2LT|CSM|SGM|MSG|SFC|SSG|SGT|CPL|PFC|PVT|CDT)$/.test(L[0]))) rk = L.shift(); var F = a.slice(1).join(' ').trim().split(/\s+/).filter(Boolean), mi = ''; if (F.length > 1) { var z = F.pop().replace(/\./g, ''); if (z) mi = z.charAt(0).toUpperCase() + '.'; } var tc = function (x) { return x.toLowerCase().replace(/(^|[\s-])([a-z])/g, function (m, p, c) { return p + c.toUpperCase(); }); }; return (rk ? rk + ' ' : '') + tc(F.join(' ')) + (mi ? ' ' + mi : '') + ' ' + tc(L.join(' ')) + sx; }   // Rank First M.I. Last (VIE, Dec 13)
 function esc_(s) { return String(s).replace(/[&<>"]/g, function (x) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]; }); }
 function r2_(x) { return Math.round(x * 100) / 100; }
 function cl_(n) { var s = ''; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
@@ -783,6 +783,13 @@ function formSet_(ss) {
   return o;
 }
 function formSetupGet(token) { var w = adminOnly_(token); return formSet_(w.ss); }
+// Website (no Google Drive): the signature picture is uploaded here and its file ID is saved as SIG_FILE_ID.
+function formSigUpload(token, img) {
+  var w = adminOnly_(token), m = /^data:(image\/(png|jpeg));base64,([A-Za-z0-9+\/=]+)$/.exec(String(img || '')); if (!m) return { ok: false, msg: 'The signature must be a PNG or JPG image.' };
+  var bytes = Utilities.base64Decode(m[3]); if (bytes.length > 1000000) return { ok: false, msg: 'The picture is too big (1 MB at most).' };
+  var id = driveSub_('Signatures').createFile(Utilities.newBlob(bytes, m[1], 'SIGNATURE-' + stamp_().replace(/[: ]/g, '') + '.' + (m[2] === 'jpeg' ? 'jpg' : 'png'))).getId();
+  formSetupSave(token, { SIG_FILE_ID: id }); return { ok: true, id: id };
+}
 function formSetupSave(token, o) {
   var w = adminOnly_(token), s = sh_(w.ss, 'Form Setup', FORM_SETUP); formSet_(w.ss); var v = vals_(s);
   Object.keys(FORM_DEF).forEach(function (k) { if (o[k] == null) return; var val = String(o[k]).trim().slice(0, 120), f = false; v.forEach(function (r, i) { if (r[0] === k) { s.getRange(i + 2, 2).setValue(val); f = true; } }); if (!f) s.appendRow([k, val]); });
@@ -1575,14 +1582,20 @@ function addAptitude(token, sn, td, code, entry, pts, type, sc) {
     return { ok: true, msg: 'Saved: ' + p.NAME + ' - ' + entry };
   } finally { lock.releaseLock(); }
 }
-// The same merit / demerit for a whole company or platoon (VIE, Dec 13). preview: only counts the cadets. Each cadet goes through addAptitude (same checks: TD, points, no duplicate on the same TD).
-function aptGroup(token, td, sc, code, entry, pts, type, preview) {
+// The same merit / demerit for a whole company or platoon (VIE, Dec 13). sns = null: returns the list (name, platoon, attendance mark on that TD) to tick.
+// sns = [ticked Student Numbers]: saves each one through addAptitude (same checks: TD, points, no duplicate on the same TD). Only cadets of that group are taken.
+function aptGroup(token, td, sc, code, entry, pts, type, sns) {
   var w = need_(token), u = w.u; if (!(u.staff || (u.role === 'OFFICER' && u.approved))) throw new Error('Not allowed.');
-  sc = sc || {}; if (!sc.company) return { ok: false, msg: 'Choose the company (and the platoon if it is only one platoon).' };
-  var f = scope_(w, { batt: String(sc.batt || ''), company: String(sc.company), platoon: String(sc.platoon || '') }, false), L = cadets_(w.ss, true).filter(function (r) { return f(r) && r.COMPANY === String(sc.company) && (!sc.batt || r.BATTALION === String(sc.batt)); });
-  if (preview) return { ok: true, n: L.length };
-  if (!L.length) return { ok: false, msg: 'No active cadets in that company / platoon.' };
-  var ok = 0, dup = 0, bad = 0, why = ''; L.forEach(function (r) { var x = addAptitude(token, r['STUDENT NUMBER'], td, code, entry, pts, type); if (x.ok) ok++; else if (x.dup) dup++; else { bad++; why = why || x.msg; } });
+  sc = sc || {}; td = Number(td); if (!sc.company) return { ok: false, msg: 'Choose the company (and the platoon if it is only one platoon).' };
+  if (!(td >= 1 && td <= 15)) return { ok: false, msg: 'Choose a TD.' };
+  var g = { batt: String(sc.batt || ''), company: String(sc.company), platoon: String(sc.platoon || '') }, f0 = scope_(w, g, false), f = function (r) { return f0(r) && r.COMPANY === g.company && (!g.batt || r.BATTALION === g.batt) && (!g.platoon || r.PLATOON === g.platoon); };
+  var mk = {}; attToday_(w.ss, td, f).forEach(function (x) { var k = normSn_(x.sn); if (!mk[k] || (!mk[k].code && x.code)) mk[k] = x; });   // the attendance mark on that TD
+  var L = cadets_(w.ss, true).filter(f).map(function (r) { var x = mk[normSn_(r['STUDENT NUMBER'])]; return { sn: r['STUDENT NUMBER'], name: r.NAME, plat: r.PLATOON, code: x ? x.code : '' }; }).sort(function (a, b) { return String(a.plat).localeCompare(String(b.plat)) || String(a.name).localeCompare(String(b.name)); });
+  if (!sns && !L.length) return { ok: false, msg: 'No active cadets in that company / platoon.' };
+  if (!sns) return { ok: true, list: L.map(function (x) { return { sn: String(x.sn), name: String(x.name), plat: String(x.plat || ''), att: String(x.code || '').toUpperCase() }; }), noAtt: L.filter(function (x) { return !String(x.code || '').trim(); }).length };
+  var inG = {}; L.forEach(function (x) { inG[normSn_(x.sn)] = x.sn; }); var pick = (sns || []).map(function (s) { return inG[normSn_(s)]; }).filter(Boolean);
+  if (!pick.length) return { ok: false, msg: 'Tick at least one cadet.' };
+  var ok = 0, dup = 0, bad = 0, why = ''; pick.forEach(function (sn) { var x = addAptitude(token, sn, td, code, entry, pts, type); if (x.ok) ok++; else if (x.dup) dup++; else { bad++; why = why || x.msg; } });
   return { ok: ok > 0, n: ok, dup: dup, bad: bad, msg: 'Saved for ' + ok + ' cadet(s).' + (dup ? ' ' + dup + ' already had it on this TD.' : '') + (bad ? ' ' + bad + ' not saved: ' + why : '') };
 }
 // What is already recorded for this person on this TD (shown while the Student Number is typed / scanned, before anything is saved): attendance, time in / out, merits and demerits.
@@ -1836,21 +1849,31 @@ function fixContent_(ct) {
     if (sec === 'MISSION') hasM = true; if (sec === 'OBJECTIVES') hasO = true; });
   if (!hasM) ct.appendRow(['MISSION', 'Mission', MISSION_TXT]); if (!hasO) ct.appendRow(['OBJECTIVES', 'Objectives', OBJECTIVES_TXT]);
 }
+var CONTENT_SECS = ['MISSION', 'OBJECTIVES', 'VISION', 'CORE VALUES', 'ORGANIZATION CHART'];
+function contentRows_(ss) { var s = sh_(ss, 'Content', CONTENT_HEAD); fixHead_(s, CONTENT_HEAD); var n = s.getLastRow(); return n < 2 ? [] : s.getRange(2, 1, n - 1, 4).getValues(); }
 function getContent(token) {
-  var w = who_(token); return vals_(sh_(w.ss, 'Content', CONTENT_HEAD)).filter(function (r) { return r[0] && (r[1] || r[2]); }).map(function (r, i) { return { section: String(r[0]), title: String(r[1]), text: String(r[2]) }; });
+  var w = who_(token); return contentRows_(w.ss).filter(function (r) { return r[0] && (r[1] || r[2] || r[3]); }).map(function (r, i) { return { section: String(r[0]), title: String(r[1]), text: String(r[2]), img: String(r[3] || '') }; });
 }
 function listContent(token) {
   var w = need_(token); if (!w.u.admin) throw new Error('Admin only.');
-  return vals_(sh_(w.ss, 'Content', CONTENT_HEAD)).map(function (r, i) { return { row: i + 2, section: String(r[0]), title: String(r[1]), text: String(r[2]) }; }).filter(function (x) { return x.section || x.title || x.text; });
+  return contentRows_(w.ss).map(function (r, i) { return { row: i + 2, section: String(r[0]), title: String(r[1]), text: String(r[2]), img: String(r[3] || '') }; }).filter(function (x) { return x.section || x.title || x.text || x.img; });
 }
-function saveContent(token, row, section, title, text) {
+// img: a picture (Ex. the organization chart) as a data URL; '' keeps the old one; dropImg removes it (VIE, Dec 13)
+function saveContent(token, row, section, title, text, img, dropImg) {
   var w = need_(token); if (!w.u.admin) return { ok: false, msg: 'Admin only.' };
   section = String(section || '').toUpperCase().trim(); title = String(title || '').trim(); text = String(text || '');
-  if (['MISSION', 'OBJECTIVES', 'VISION', 'CORE VALUES'].indexOf(section) < 0) return { ok: false, msg: 'Section must be Mission, Objectives, Vision or Core Values.' };
+  if (CONTENT_SECS.indexOf(section) < 0) return { ok: false, msg: 'Choose the section.' };
   if (!title || text.length > 4000) return { ok: false, msg: 'Type a title (text up to 4000 characters).' };
-  var s = sh_(w.ss, 'Content', CONTENT_HEAD); row = Number(row);
-  if (row >= 2 && row <= s.getLastRow()) s.getRange(row, 1, 1, 3).setValues([[section, title, text]]); else s.appendRow([section, title, text]);
+  var s = sh_(w.ss, 'Content', CONTENT_HEAD); fixHead_(s, CONTENT_HEAD); row = Number(row); var old = row >= 2 && row <= s.getLastRow() ? String(s.getRange(row, 4).getValue() || '') : '', imgId = dropImg ? '' : old;
+  if (img) { var m = /^data:(image\/(jpeg|png|webp|gif));base64,([A-Za-z0-9+\/=]+)$/.exec(String(img)); if (!m) return { ok: false, msg: 'The picture must be a JPG, PNG, WEBP or GIF image.' }; var bytes = Utilities.base64Decode(m[3]); if (bytes.length > 3000000) return { ok: false, msg: 'The picture is too big (3 MB at most).' };
+    imgId = driveSub_('Content Images').createFile(Utilities.newBlob(bytes, m[1], 'CONTENT-' + stamp_().replace(/[: ]/g, '') + '.' + (m[2] === 'jpeg' ? 'jpg' : m[2]))).getId(); }
+  if (!text.trim() && !imgId) return { ok: false, msg: 'Type the text or add a picture.' };
+  if (row >= 2 && row <= s.getLastRow()) s.getRange(row, 1, 1, 4).setValues([[section, title, text, imgId]]); else s.appendRow([section, title, text, imgId]);
   log_(w.ss, 'CONTENT', w.u.name, 'Edited ' + section + ': ' + title); return { ok: true };
+}
+function contentImage(token, fileId) {   // a picture of the Mission / Objectives / Organization chart content, for anyone logged in
+  var w = who_(token); fileId = String(fileId || ''); if (!fileId || !contentRows_(w.ss).some(function (r) { return String(r[3] || '') === fileId; })) throw new Error('Not found.');
+  var b = DriveApp.getFileById(fileId).getBlob(); return { ok: true, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) };
 }
 function deleteContent(token, row) {
   var w = need_(token); if (!w.u.admin) return { ok: false, msg: 'Admin only.' };
@@ -1868,7 +1891,7 @@ function annSeen_(a, u) { // is this published announcement meant for this cadet
 }
 function annWho_(a) { return (a.TYPE === 'OFFICIAL' || a['BY ROLE'] !== 'OFFICER') ? 'Admin' : 'Training Staff'; } // who has to approve it: Cadet Officer announcements to a company / platoon: Training Staff. Everything from Training Staff, and every official (whole unit) announcement: Admin.
 function annCanReview_(a, u) { return a.STATUS === 'PENDING' && (u.admin || (u.role === 'STAFF' && u.staff && annWho_(a) === 'Training Staff')) && String(a.BY).indexOf('(' + u.sn + ')') < 0; }
-function annOut_(a) { return { id: a.ID, on: tsx_(a.TIMESTAMP), type: a.TYPE, scope: annScopeTxt_(a), title: a.TITLE, body: a.BODY, img: String(a.IMAGE || ''), by: a.BY, role: a['BY ROLE'], status: a.STATUS, reviewer: a['REVIEWED BY'], reviewedOn: tsx_(a['REVIEWED ON']), waiting: a.STATUS === 'PENDING' ? annWho_(a) : '' }; }
+function annOut_(a) { return { id: a.ID, on: tsx_(a.TIMESTAMP), type: a.TYPE, scope: annScopeTxt_(a), title: a.TITLE, body: a.BODY, img: String(a.IMAGE || ''), file: annFileOut_(a.FILE), by: a.BY, role: a['BY ROLE'], status: a.STATUS, reviewer: a['REVIEWED BY'], reviewedOn: tsx_(a['REVIEWED ON']), waiting: a.STATUS === 'PENDING' ? annWho_(a) : '' }; }
 // Dashboard overview for a cadet: published announcements for them. Shout-outs have their own page (shoutWall).
 function overview(token) {
   var w = who_(token), ss = w.ss, u = w.u;
@@ -1882,13 +1905,14 @@ function shoutWall(token) {
   var w = who_(token);
   return objs_(sh_(w.ss, 'Voice', VOICE_HEAD), VOICE_HEAD).filter(function (r) { return r.TYPE === 'SHOUT-OUT' && r.STATUS === 'APPROVED'; }).reverse().slice(0, 100).map(function (r) { var an = r.ANONYMOUS === 'YES'; return { on: r.TIMESTAMP, to: r.TO, text: r.TEXT, anon: an, from: an ? 'Anonymous' : r.NAME, unit: an ? '' : r.COMPANY + ' / ' + r.PLATOON }; });
 }
-function postAnnouncement(token, type, batt, company, platoon, title, body, suOn, suSlots, suDeadline, suBatches, img) {
+function postAnnouncement(token, type, batt, company, platoon, title, body, suOn, suSlots, suDeadline, suBatches, img, file) {
   var w = need_(token), u = w.u, ss = w.ss; type = type === 'OFFICIAL' ? 'OFFICIAL' : 'UNIT'; title = String(title || '').trim(); body = String(body || '').replace(/\s+$/, '');
   if (/^HTML:/.test(body)) { body = 'HTML:' + annClean_(body.slice(5)); if (body.length > 12000) return { ok: false, msg: 'The message is too long.' }; }   // formatted message (bold, italic, lists, spacing)
   var plain = annPlain_(body);
   if (title.length < 3 || title.length > 80) return { ok: false, msg: 'The title must be 3 to 80 characters.' };
   if (plain.length < 5 || plain.length > 3000) return { ok: false, msg: 'The message must be 5 to 3000 characters.' };
   var imgId = ''; if (img) { var im = annImgSave_(img, title); if (!im.ok) return im; imgId = im.id; }
+  var fileTag = ''; if (file && file.data) { var fs = annFileSave_(file); if (!fs.ok) return fs; fileTag = fs.tag; }
   var b = '', co = '', pl = '', status, cm = cmo_(u);
   if (type === 'OFFICIAL') { status = u.admin || cm ? 'PUBLISHED' : 'PENDING'; }   // the CMO publishes right away
   else {
@@ -1904,7 +1928,7 @@ function postAnnouncement(token, type, batt, company, platoon, title, body, suOn
   var suN = 0, suD = ''; if (suOn === true || suOn === 'true') { suN = suSlots === '' || suSlots == null ? 0 : parseInt(suSlots, 10); if (isNaN(suN) || suN < 0 || suN > 5000) return { ok: false, msg: 'Slots must be a number from 1 to 5000 (or leave it empty for no limit).' }; suD = String(suDeadline || '').trim(); if (suD && (!/^\d{4}-\d{2}-\d{2}$/.test(suD) || suD < today_())) return { ok: false, msg: 'The sign-up deadline must be today or a later date.' }; }
   var suB = []; if (suOn === true || suOn === 'true') { var rawB = suBatches; if (typeof rawB === 'string') { try { rawB = JSON.parse(rawB); } catch (eB) { rawB = []; } } (rawB || []).forEach(function (x) { var lb = String(x && x.label || '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!lb) return; var sl = parseInt(x.slots, 10); suB.push({ label: lb, slots: isNaN(sl) || sl < 0 ? 0 : Math.min(sl, 5000) }); }); if (suB.length > 6) return { ok: false, msg: 'Up to 6 date / time options (batches).' }; }
   var da = dupSeen_('ann', u.sn, [type, b, co, pl, title, body, suOn ? 'SU' : '', suN, suD, JSON.stringify(suB)]); if (da) return { ok: false, dup: true, msg: dupMsg_('announcement', da) };
-  var id = uid_(), ash = sh_(ss, 'Announcements', ANN_HEAD); fixHead_(ash, ANN_HEAD); ash.appendRow([id, stamp_(), type, b, co, pl, title, body, byTag_(u), u.role, status, status === 'PUBLISHED' ? byTag_(u) : '', status === 'PUBLISHED' ? stamp_() : '', imgId]);
+  var id = uid_(), ash = sh_(ss, 'Announcements', ANN_HEAD); fixHead_(ash, ANN_HEAD); ash.appendRow([id, stamp_(), type, b, co, pl, title, body, byTag_(u), u.role, status, status === 'PUBLISHED' ? byTag_(u) : '', status === 'PUBLISHED' ? stamp_() : '', imgId, fileTag]);
   if (suOn === true || suOn === 'true') { var ss0 = sh_(ss, 'Sign-up Setup', SU_SETUP); fixHead_(ss0, SU_SETUP); ss0.appendRow([id, suN || '', suD, '', suB.length ? JSON.stringify(suB) : '']); }
   log_(ss, 'ANNOUNCEMENT', u.name, (status === 'PUBLISHED' ? 'Published ' : 'Suggested ') + type + ': ' + title + (suOn ? ' (with sign-up)' : ''));
   return { ok: true, status: status, waiting: status === 'PENDING' ? annWho_({ TYPE: type, 'BY ROLE': u.role }) : '' };
@@ -1925,6 +1949,22 @@ function annImgSave_(img, title) {
   var bytes = Utilities.base64Decode(m[3]); if (bytes.length > ANN_IMG_MAX) return { ok: false, msg: 'The picture is too big (1.5 MB at most).' };
   var nm = 'ANN-' + stamp_().replace(/[: ]/g, '') + '-' + String(title || '').replace(/[^\w\- ]/g, '').slice(0, 40) + '.' + (m[2] === 'jpeg' ? 'jpg' : m[2]);
   return { ok: true, id: driveSub_('Announcement Images').createFile(Utilities.newBlob(bytes, m[1], nm)).getId() };
+}
+// Attached file of an announcement (Ex. a PDF form to download), VIE Dec 13. Saved as "fileId|name".
+var ANN_FILE_MAX = 8000000;
+function annFileOut_(v) { var s = String(v || ''), k = s.indexOf('|'); return k > 0 ? { id: s.slice(0, k), name: s.slice(k + 1) } : null; }
+function annFileSave_(f) {
+  var m = /^data:([\w.+\/-]+);base64,([A-Za-z0-9+\/=]+)$/.exec(String(f.data || '')), name = String(f.name || 'file').replace(/[\\\/:*?"<>|]/g, ' ').trim().slice(0, 80) || 'file';
+  if (!m || !/\.(pdf|docx?|xlsx?|pptx?|jpe?g|png)$/i.test(name)) return { ok: false, msg: 'The file must be a PDF, Word, Excel, PowerPoint or picture.' };
+  var bytes = Utilities.base64Decode(m[2]); if (bytes.length > ANN_FILE_MAX) return { ok: false, msg: 'The file is too big (8 MB at most).' };
+  var id = driveSub_('Announcement Files').createFile(Utilities.newBlob(bytes, m[1], name)).getId(); return { ok: true, tag: id + '|' + name };
+}
+function annFile(token, fileId) {   // same rule as the picture: anyone who can see that announcement
+  var w = who_(token), u = w.u; fileId = String(fileId || ''); if (!fileId) throw new Error('Not found.');
+  var a = objs_(sh_(w.ss, 'Announcements', ANN_HEAD), ANN_HEAD).filter(function (x) { var f = annFileOut_(x.FILE); return f && f.id === fileId; })[0]; if (!a) throw new Error('Not found.');
+  var mine = String(a.BY).indexOf('(' + u.sn + ')') >= 0, ok = mine || u.staff || u.admin || (a.STATUS === 'PUBLISHED' && (u.role === 'CADET' ? annSeen_(a, u) : annVisible_(w.ss, u).some(function (x) { return x.ID === a.ID; })));
+  if (!ok) throw new Error('Not allowed.');
+  var b = DriveApp.getFileById(fileId).getBlob(); return { ok: true, name: annFileOut_(a.FILE).name, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) };
 }
 function annImage(token, fileId) {   // the picture of an announcement, for anyone logged in who can see that announcement
   var w = who_(token), u = w.u; fileId = String(fileId || ''); if (!fileId) throw new Error('Not found.');
@@ -3329,6 +3369,18 @@ function missedKind_(r, t) { var d = String(r.DATE).slice(0, 10); if (d >= t) re
 function repMissed(token) {
   var w = adminOnly_(token), ss = w.ss, t = today_(), set = repSetup_(ss);
   return { closes: set.closes, rows: repRows_(ss).filter(function (r) { return missedKind_(r, t) !== ''; }).map(function (r) { return { row: r._row, date: String(r.DATE).slice(0, 10), name: r.NAME, role: r.ROLE, tin: String(r['TIME IN']), tout: String(r['TIME OUT'] || ''), min: Number(r.MINUTES) || 0, act: r.ACTIVITY || '', status: r.STATUS, kind: missedKind_(r, t) }; }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.name < b.name ? -1 : 1; }) };
+}
+// Admin: delete missed / cut time-out entries (VIE, Dec 13). Only entries that are in the Missed or cut time-outs list can be deleted.
+function repDelMissed(token, rows, reason) {
+  var w = adminOnly_(token), ss = w.ss, t = today_(), s = sh_(ss, 'Weekday Reports', REP_HEAD); reason = String(reason || '').trim().slice(0, 150); if (!reason) return { ok: false, msg: 'Write the reason.' };
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var want = {}; (rows || []).forEach(function (n) { want[Number(n)] = 1; }); var del = repRows_(ss).filter(function (r) { return want[r._row] && missedKind_(r, t) !== ''; });
+    if (!del.length) return { ok: false, msg: 'Nothing to delete. Reload the list.' };
+    del.sort(function (a, b) { return b._row - a._row; }).forEach(function (r) { delRow_(s, r._row); });
+    log_(ss, 'REPORT', w.u.name, 'Deleted ' + del.length + ' missed / cut time-out entr' + (del.length === 1 ? 'y' : 'ies') + ': ' + del.slice(0, 15).map(function (r) { return r.NAME + ' ' + String(r.DATE).slice(0, 10); }).join('; ') + '. Reason: ' + reason);
+    return { ok: true, n: del.length, msg: 'Deleted ' + del.length + ' entr' + (del.length === 1 ? 'y' : 'ies') + '.' };
+  } finally { lock.releaseLock(); }
 }
 function repFixMissed(token, items, reason, approve) {
   var w = adminOnly_(token), ss = w.ss, set = repSetup_(ss), s = sh_(ss, 'Weekday Reports', REP_HEAD); reason = String(reason || '').trim().slice(0, 150);
