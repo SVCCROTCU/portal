@@ -2521,12 +2521,12 @@ function taskReminders_(ss, send) {
   });
 }
 function isWeekend_(d) { var x = new Date(String(d) + 'T00:00:00Z').getUTCDay(); return x === 0 || x === 6; }
-var WKND_MSG = 'Tasks can only be given on weekdays (Monday to Friday). Choose a date that is not a Saturday or Sunday.';
+var WKND_MSG = 'The due date must be a weekday (Monday to Friday). Tasks may be given on a weekend, but choose a due date that is not a Saturday or Sunday.';
 // Team task: several Cadet Officers work together on ONE task. One of them is the leader and submits for everybody; the Training Staff verifies once for the whole team. They write to each other in the task Messages.
 function taskTeam(token, leaderSn, memberSns, title, details, assigned, due) {
   var w = staffOnly_(token), u = w.u; title = String(title || '').trim(); details = String(details || '').trim(); leaderSn = String(leaderSn || '').toUpperCase();
   if (!title) return { ok: false, msg: 'Type the task title.' }; if (title.length > 100 || details.length > 1500) return { ok: false, msg: 'Title (100) or details (1500 characters) too long.' };
-  if (!dOk_(assigned) || !dOk_(due)) return { ok: false, msg: 'Choose the date assigned and the due date.' }; if (due < assigned) return { ok: false, msg: 'The due date is before the date assigned.' }; if (isWeekend_(assigned) || isWeekend_(due)) return { ok: false, msg: WKND_MSG };
+  if (!dOk_(assigned) || !dOk_(due)) return { ok: false, msg: 'Choose the date assigned and the due date.' }; if (due < assigned) return { ok: false, msg: 'The due date is before the date assigned.' }; if (isWeekend_(due)) return { ok: false, msg: WKND_MSG };
   var sns = [leaderSn]; (memberSns || []).forEach(function (x) { x = String(x || '').toUpperCase(); if (x && sns.indexOf(x) < 0) sns.push(x); });
   if (sns.length < 2) return { ok: false, msg: 'A team needs a leader and at least one more Cadet Officer.' }; if (sns.length > 8) return { ok: false, msg: 'A team can have 8 members at most.' };
   var offs = assignPeople_(w.ss, w.u), list = sns.map(function (sn) { return offs.filter(function (r) { return String(r['STUDENT NUMBER']).toUpperCase() === sn; })[0]; }); if (list.some(function (x) { return !x; })) return { ok: false, msg: 'Choose approved Cadet Officers only.' };
@@ -2545,8 +2545,8 @@ function taskSave(token, id, officerSn, title, details, assigned, due) {
   var w = staffOnly_(token), u = w.u; title = String(title || '').trim(); details = String(details || '').trim(); officerSn = String(officerSn || '').toUpperCase();
   if (!title) return { ok: false, msg: 'Type the task title.' }; if (title.length > 100 || details.length > 1500) return { ok: false, msg: 'Title (100) or details (1500 characters) too long.' };
   if (!dOk_(assigned) || !dOk_(due)) return { ok: false, msg: 'Choose the date assigned and the due date.' }; if (due < assigned) return { ok: false, msg: 'The due date is before the date assigned.' };
-  if (isWeekend_(assigned) || isWeekend_(due)) { var old = id ? objs_(sh_(w.ss, 'Tasks', TASK_HEAD), TASK_HEAD).filter(function (x) { return x.ID === id; })[0] : null; // a task that was given before this rule keeps its weekend dates; a new or changed date may not be a weekend
-    var okA = !isWeekend_(assigned) || (old && String(old['DATE ASSIGNED']).slice(0, 10) === assigned), okD = !isWeekend_(due) || (old && String(old['DUE DATE']).slice(0, 10) === due); if (!okA || !okD) return { ok: false, msg: WKND_MSG }; }
+  if (isWeekend_(due)) { var old = id ? objs_(sh_(w.ss, 'Tasks', TASK_HEAD), TASK_HEAD).filter(function (x) { return x.ID === id; })[0] : null; // tasks may be given on a weekend, but the due date must be a weekday (a task that already had a weekend due date keeps it)
+    if (!(old && String(old['DUE DATE']).slice(0, 10) === due)) return { ok: false, msg: WKND_MSG }; }
   var of = assignPeople_(w.ss, u).filter(function (r) { return String(r['STUDENT NUMBER']).toUpperCase() === officerSn; })[0];
   if (!of && id) { var o0 = objs_(sh_(w.ss, 'Tasks', TASK_HEAD), TASK_HEAD).filter(function (x) { return x.ID === id; })[0]; if (o0 && String(o0['OFFICER SN']).toUpperCase() === officerSn) of = taskPeople_(w.ss, true).filter(function (r) { return String(r['STUDENT NUMBER']).toUpperCase() === officerSn; })[0]; }   // an old task keeps its holder when only the text or dates are edited
   if (!of) return { ok: false, msg: u.role === 'STAFF' ? 'The Training Staff give a task only to the Corps Commander / Corps Executive Officer. They pass it down to the other Cadet Officers (and they to the COCC).' : u.role === 'ADMIN' ? 'You can give a task only to the Corps Commander / Corps Executive Officer, a Training Staff' + (admRank_(u.pos) <= 1 ? ', or an Admin account below you (down the line)' : '') + '. They reassign it to the others.' : 'Choose an approved Cadet Officer or COCC cadet.' };
@@ -3934,7 +3934,7 @@ function taskSelf(token, giverSn, title, details, assigned, due, members) {
   title = String(title || '').trim(); details = String(details || '').trim(); giverSn = String(giverSn || '').toUpperCase();
   if (!title) return { ok: false, msg: 'Type the task title.' }; if (title.length > 100 || details.length > 1500) return { ok: false, msg: 'Title (100) or details (1500 characters) too long.' };
   if (!dOk_(assigned) || !dOk_(due)) return { ok: false, msg: 'Choose the date assigned and the due date.' }; if (due < assigned) return { ok: false, msg: 'The due date is before the date assigned.' };
-  if (isWeekend_(assigned) || isWeekend_(due)) return { ok: false, msg: WKND_MSG };
+  if (isWeekend_(due)) return { ok: false, msg: WKND_MSG };
   var g0 = giverPool_(w.ss, u).filter(function (a) { return a.sn === giverSn; })[0]; if (!g0) return { ok: false, msg: u.role === 'STAFF' ? 'Choose the Admin Officer or the Tactical Officer who gave you this task.' : u.role === 'OFFICER' ? 'Choose who gave you this task: a Training Team member or a 1CL Cadet Officer.' : 'Choose who gave you this task: a Training Team member or a Cadet Officer.' };
   var g = { NAME: g0.name, EMAIL: g0.email };
   var s = sh_(w.ss, 'Tasks', TASK_HEAD); fixHead_(s, TASK_HEAD); var lock = LockService.getScriptLock(); lock.waitLock(20000);
