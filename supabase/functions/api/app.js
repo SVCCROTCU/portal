@@ -474,7 +474,6 @@ function autoHoldNotices_(ss, only) {
   for (var i = 0; i < todo.length && n < 60; i++) {
     var o = todo[i][0], yr = todo[i][1], k = normSn_(o['STUDENT NUMBER']), to = String(o.EMAIL || '').trim();
     if ((want && k !== want) || sent[(yr ? 'Y' : 'H') + k] || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) continue;
-    try { if (MailApp.getRemainingDailyQuota() < 30) break; } catch (e0) {}
     if (late_ && late_()) break;
     try { holdMail_(o, to, yr); hs.appendRow([String(o['STUDENT NUMBER']), stamp_(), 'AUTO', yr ? 'YR4' : 'HOLD']); sent[(yr ? 'Y' : 'H') + k] = 1; n++; } catch (e) {}
   }
@@ -489,7 +488,6 @@ function sendHoldNotice(token, sns, kind) {   // one email to each selected held
   for (var i = 0; i < rows.length; i++) {
     var o = rows[i], to = String(o.EMAIL || '').trim();
     if (late_ && late_()) { left = rows.length - i; break; }
-    try { if (MailApp.getRemainingDailyQuota() < 12) { left = rows.length - i; break; } } catch (e0) {}
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) { skipped++; continue; }
     try {
       holdMail_(o, to, yr);
@@ -3081,7 +3079,7 @@ function squadMail(token, sc, unit) {
   cadets_(ss, true).filter(f).forEach(function (r) {
     if (!r.SQUAD || !r['SQUAD ROLE'] || (unit && r.COMPANY + ' / ' + r.PLATOON !== unit)) return;
     var key = r.SQUAD + '|' + r['SQUAD ROLE']; if (r['SQUAD MAILED'] === key || !r.EMAIL) { skip++; return; }
-    if (quota && sent >= quota - 5) return;
+    // over today's email limit the email waits in the Mail Queue and goes out automatically (sendMail_)
     try { sendMail_({ to: r.EMAIL, name: UNIT, subject: UNIT + ': Your squad and designation (' + SEM_LABEL + ')', htmlBody: mailShell_(r.NAME, squadMailBody_(r)) }); setv_(a, r._row, AH, 'SQUAD MAILED', key); sent++; } catch (e) {}
   });
   log_(ss, 'SQUAD', w.u.name, 'Squad emails sent: ' + sent); return { ok: true, sent: sent, skipped: skip };
@@ -3996,7 +3994,8 @@ function broadcastSend(token, title, body, email) {
   if (email) {
     var url = ''; try { url = portalUrl_(); } catch (e1) {}
     var to = []; cadets_(ss, true).forEach(function (r) { if (r.EMAIL) to.push([r['STUDENT NUMBER'], r.NAME, r.EMAIL]); }); officers_(ss).forEach(function (r) { if (r.EMAIL) to.push([r['STUDENT NUMBER'], r.NAME, r.EMAIL]); }); tseStaff_(ss).forEach(function (r) { if (r.EMAIL) to.push([r.USERNAME, r.NAME, r.EMAIL]); });
-    to.forEach(function (p) { if (sent >= quota - 10) { skipped++; return; } try { var px = url ? '<img src="' + url + '?px=' + Utilities.base64EncodeWebSafe('B' + id + '|' + String(p[0]).toUpperCase()) + '" width="1" height="1" style="display:none" alt="">' : ''; sendMail_({ to: p[2], name: UNIT, subject: UNIT + ': IMPORTANT - ' + title, htmlBody: mailShell_(p[1], '<p style="font-size:16px"><b>' + esc_(title) + '</b></p><p>' + esc_(body).replace(/\n/g, '<br>') + '</p>' + (url ? '<p><a href="' + url + '">Open the portal</a> and press "I have read this".</p>' : '') + px) }); sent++; } catch (e3) { skipped++; } });
+    to.forEach(function (p) { try {   // over today's limit the email waits in the Mail Queue and goes out automatically
+ var px = url ? '<img src="' + url + '?px=' + Utilities.base64EncodeWebSafe('B' + id + '|' + String(p[0]).toUpperCase()) + '" width="1" height="1" style="display:none" alt="">' : ''; sendMail_({ to: p[2], name: UNIT, subject: UNIT + ': IMPORTANT - ' + title, htmlBody: mailShell_(p[1], '<p style="font-size:16px"><b>' + esc_(title) + '</b></p><p>' + esc_(body).replace(/\n/g, '<br>') + '</p>' + (url ? '<p><a href="' + url + '">Open the portal</a> and press "I have read this".</p>' : '') + px) }); sent++; } catch (e3) { skipped++; } });
     s.getRange(s.getLastRow(), 7).setValue(sent);
   }
   try { var cc = CacheService.getScriptCache(); cadets_(ss, true).forEach(function (r) { cc.remove('BDG|' + String(r['STUDENT NUMBER']).toUpperCase()); }); } catch (e4) {}
@@ -4346,7 +4345,7 @@ function unitChangeMail_(ss) {
   cadets_(ss, true).forEach(function (r) {
     var sn = String(r['STUDENT NUMBER']).toUpperCase(), k = [r.BATTALION, r.COMPANY, r.PLATOON].map(function (x) { return String(x || ''); }).join('|'), p = seen[sn], line = [sn, r.BATTALION || '', r.COMPANY || '', r.PLATOON || '', r.SQUAD || '', stamp_()];
     if (!p) { add.push(line); return; } if (p.k === k) return;
-    if (r.EMAIL && (!quota || sent < quota - 20)) { try { sendMail_({ to: r.EMAIL, name: UNIT, subject: UNIT + ': Your unit assignment was updated', htmlBody: mailShell_(r.NAME, '<p>Your unit assignment was <b>updated</b>. Your current assignment is:</p><table cellpadding="4"><tr><td>Battalion</td><td><b>' + esc_(r.BATTALION || '-') + '</b></td></tr><tr><td>Company</td><td><b>' + esc_(r.COMPANY || '-') + '</b></td></tr><tr><td>Platoon</td><td><b>' + esc_(r.PLATOON || '-') + '</b></td></tr><tr><td>Squad</td><td><b>' + esc_(r.SQUAD || '-') + '</b></td></tr></table><p>Please report to your new unit at the next Training Day.</p>' + (url ? '<p><a href="' + url + '">Open the portal</a></p>' : '')) }); sent++; log_(ss, 'UNIT', 'SYSTEM', r.NAME + ' (' + sn + ') unit changed to ' + (r.COMPANY || '-') + ' / ' + (r.PLATOON || '-') + ' / ' + (r.SQUAD || '-') + '; email sent'); } catch (e3) { return; } }
+    if (r.EMAIL) { try { sendMail_({ to: r.EMAIL, name: UNIT, subject: UNIT + ': Your unit assignment was updated', htmlBody: mailShell_(r.NAME, '<p>Your unit assignment was <b>updated</b>. Your current assignment is:</p><table cellpadding="4"><tr><td>Battalion</td><td><b>' + esc_(r.BATTALION || '-') + '</b></td></tr><tr><td>Company</td><td><b>' + esc_(r.COMPANY || '-') + '</b></td></tr><tr><td>Platoon</td><td><b>' + esc_(r.PLATOON || '-') + '</b></td></tr><tr><td>Squad</td><td><b>' + esc_(r.SQUAD || '-') + '</b></td></tr></table><p>Please report to your new unit at the next Training Day.</p>' + (url ? '<p><a href="' + url + '">Open the portal</a></p>' : '')) }); sent++; log_(ss, 'UNIT', 'SYSTEM', r.NAME + ' (' + sn + ') unit changed to ' + (r.COMPANY || '-') + ' / ' + (r.PLATOON || '-') + ' / ' + (r.SQUAD || '-') + '; email sent'); } catch (e3) { return; } }
     notify_(ss, sn, 'UNIT', 'Your unit assignment was updated', (r.COMPANY || '-') + ' / ' + (r.PLATOON || '-'), ''); s.getRange(p.row, 1, 1, 6).setValues([line]);
   });
   if (add.length) s.getRange(s.getLastRow() + 1, 1, add.length, 6).setValues(add);
