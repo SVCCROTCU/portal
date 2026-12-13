@@ -121,6 +121,33 @@ async function admin(b: any) {
   }
   if (b.admin === 'delete') { await sql`delete from gs_sheet where name = ${b.sheet}`; return { v: { ok: true } }; }
   if (b.admin === 'setup') return call('setup', []);
+  // Old log rows go to Google Drive as Excel (tools/ArchiveLogsToDrive.gs in the old Apps Script asks for them, saves the file, then says done)
+  if (b.admin === 'logArchive' || b.admin === 'logArchiveDone') {
+    const LOGS = ['Activity Log', 'Scan Log', 'Email Log', 'Error Log'], name = String(b.sheet || ''), before = String(b.before || '');
+    if (LOGS.indexOf(name) < 0) return { e: 'Only these logs: ' + LOGS.join(', ') };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(before)) return { e: 'before must be yyyy-mm-dd' };
+    const day = (x: any) => { if (x && typeof x === 'object' && '$d' in x) return new Date(Number(x.$d) + 8 * 3600000).toISOString().slice(0, 10); const s = String(x || ''); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : ''; };
+    const old = (v: any[]) => { const d = day(v && v[0]); return !!d && d < before; };
+    if (b.admin === 'logArchive') {
+      const [s] = await sql`select sid from gs_sheet where name = ${name}`; if (!s) return { v: { head: [], rows: [] } };
+      const rows = await sql`select r, v from gs_rows where sid = ${s.sid} order by r`; const head = rows.length && rows[0].r === 0 ? rows[0].v : [];
+      return { v: { head, rows: rows.filter((x: any) => x.r > 0 && old(x.v)).map((x: any) => x.v) } };
+    }
+    let n = 0;
+    await sql.begin(async (t: any) => {
+      await t`select pg_advisory_xact_lock(7701)`;
+      const [s] = await t`select sid from gs_sheet where name = ${name}`; if (!s) return;
+      const rows = await t`select r, v from gs_rows where sid = ${s.sid} order by r`; const a: any[] = []; for (const x of rows) a[x.r] = x.v; for (let i = 0; i < a.length; i++) if (!a[i]) a[i] = [];
+      const keep = a.filter((v, i) => i === 0 || !old(v)); n = a.length - keep.length; if (!n) return;
+      if (Number(b.count) !== n) throw new Error('The log changed (' + n + ' old rows now, ' + b.count + ' saved). Run it again.');
+      const [{ seq }] = await t`select nextval('gs_seq') as seq`;
+      await t`delete from gs_rows where sid = ${s.sid}`;
+      const all = keep.map((v, i) => ({ sid: s.sid, r: i, v: t.json(v), seq }));
+      for (let i = 0; i < all.length; i += 5000) await t`insert into gs_rows ${t(all.slice(i, i + 5000), 'sid', 'r', 'v', 'seq')}`;
+      await t`update gs_sheet set epoch = epoch + 1, seq = ${seq}, nrows = ${keep.length} where sid = ${s.sid}`;
+    });
+    return { v: { ok: true, removed: n } };
+  }
   if (b.admin === 'registrar') { // the Admin Officer uploads the registrar's list (Excel): it replaces the REGISTRAR tab, then the cadets are checked against it
     const rows: any[][] = (Array.isArray(b.rows) ? b.rows : []).filter((r: any) => Array.isArray(r)).map((r: any[]) => r.map((x) => (x == null ? '' : String(x).trim())));
     const h = rows[0] || [], cs = h.findIndex((x) => /STUDENT\s*(NO|NUM|#)/i.test(x)), cn = h.findIndex((x) => /^\s*NAME/i.test(x));

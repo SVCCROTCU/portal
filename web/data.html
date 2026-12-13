@@ -50,6 +50,22 @@ function list() {
     window.TABS = l.map(function (s) { return s.name; });
   });
 }
+// These four tabs were live formulas (QUERY) in the Google Sheet; on the website they are built here from AER / PERSONNEL when downloaded.
+var VIEWS = {
+  'Roster of Cadets': { src: 'AER', cad: true, order: ['LN', 'GN'], cols: [['LN', 'Last Name'], ['GN', 'Given Name'], ['MI', 'MI'], ['COURSE', 'Course'], ['DOB', 'Date of Birth'], ['CONTACT NR', 'Contact Number'], ['HOME ADDRESS', 'Home Address (Municipality, Province)']] },
+  'List of Beneficiaries': { src: 'AER', cad: true, order: ['LN', 'GN'], cols: [['FULL NAME', 'Name (Last Name, First Name, Middle Name)'], ['COURSE', 'Course'], ['BENEFICIARIES', 'Beneficiary'], ['DOB', 'Date of Birth'], ['HOME ADDRESS', 'Home Address (Municipality, Province)']] },
+  'Cadet Profile': { src: 'AER', cad: true, order: ['LN', 'GN'], cols: [['NAME', 'Name'], ['COURSE', 'Course'], ['DOB', 'Date of Birth'], ['B TYPE', 'Blood Type']] },
+  'Officers & Staff': { src: 'PERSONNEL', cad: false, order: ['ROLE', 'NAME'], cols: [['ROLE', 'Role'], ['NAME', 'Name'], ['POSITION', 'Position'], ['STUDENT NUMBER', 'Security ID Number'], ['BATTALION', 'Battalion'], ['COMPANY', 'Company'], ['CONTACT NR', 'Contact Number'], ['EMAIL', 'Email']] }
+};
+function getTab(n) {
+  var V = VIEWS[n]; if (!V) return post({ admin: 'export', token: TOKEN, sheet: n });
+  return post({ admin: 'export', token: TOKEN, sheet: V.src }).then(function (rows) {
+    var h = rows[0] || [], ix = function (c) { return h.indexOf(c); }, sn = ix('STUDENT NUMBER'), role = ix('ROLE');
+    var body = rows.slice(1).filter(function (r) { return r[sn] !== '' && r[sn] != null && (V.cad ? r[role] === 'CADET' : r[role] !== 'CADET'); });
+    body.sort(function (a, b) { for (var k = 0; k < V.order.length; k++) { var i = ix(V.order[k]), x = String(a[i] || ''), y = String(b[i] || ''); if (x !== y) return x < y ? -1 : 1; } return 0; });
+    return [V.cols.map(function (c) { return c[1]; })].concat(body.map(function (r) { return V.cols.map(function (c) { var i = ix(c[0]); return i < 0 ? '' : r[i]; }); }));
+  });
+}
 function val(x) { return x && typeof x === 'object' && '$d' in x ? new Date(x.$d) : x; }
 function dl(names, file) {
   var wb = XLSX.utils.book_new(), i = 0;
@@ -57,7 +73,7 @@ function dl(names, file) {
   var next = function () {
     if (i >= names.length) { XLSX.writeFile(wb, 'SVCC ' + file + ' ' + new Date().toISOString().slice(0, 10) + '.xlsx'); say('msg2', 'Downloaded.', true); return; }
     var n = names[i++]; say('msg2', 'Getting ' + n + ' (' + i + ' of ' + names.length + ')...', true);
-    return post({ admin: 'export', token: TOKEN, sheet: n }).then(function (rows) {
+    return getTab(n).then(function (rows) {
       var ws = XLSX.utils.aoa_to_sheet(rows.map(function (r) { return r.map(val); }), { cellDates: true });
       XLSX.utils.book_append_sheet(wb, ws, n.replace(/[\\\/\?\*\[\]:]/g, ' ').slice(0, 31)); return next();
     });
