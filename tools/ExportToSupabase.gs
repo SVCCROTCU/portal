@@ -21,9 +21,13 @@ function exportToSupabase() {
       var nr = sh.getLastRow(), nc = sh.getLastColumn(), v = nr && nc ? sh.getRange(1, 1, nr, nc).getValues() : [];
       v = v.map(function (r) { return r.map(function (x) { return x instanceof Date ? { $d: x.getTime() } : x; }); });
       var meta = { frozen: sh.getFrozenRows(), hidden: sh.isSheetHidden(), maxCols: sh.getMaxColumns() };
-      for (var s = 0; s < Math.max(1, v.length); s += 2000) {
-        supa_({ admin: 'import', key: SUPA_KEY, sheet: name, rows: v.slice(s, s + 2000), append: s > 0, start: s, meta: s === 0 ? meta : undefined });
-      }
+      // sent in parts of about 3 MB (photos are big)
+      var s = 0, first = true;
+      do {
+        var e = s, size = 0; while (e < v.length && (e === s || size < 3000000)) { size += JSON.stringify(v[e]).length; e++; }
+        supa_({ admin: 'import', key: SUPA_KEY, sheet: name, rows: v.slice(s, e), append: !first, start: s, meta: first ? meta : undefined });
+        first = false; s = e;
+      } while (s < v.length);
       done[key] = 1; P.setProperty('SUPA_DONE', JSON.stringify(done)); Logger.log('Tab copied: ' + name + ' (' + v.length + ' rows)');
     }
   }

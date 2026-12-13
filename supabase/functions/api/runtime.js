@@ -6,7 +6,9 @@
 import { Need, enc, dec, makeServices } from './gas.js';
 
 const LOCK_ID = 7701;
-const MAX_ATTEMPTS = 12;
+const MAX_ATTEMPTS = 30;
+// big tabs that are loaded only when a function really reads them
+const HEAVY = new Set(['Photos']);
 
 // ---------- data kept in memory between requests (one copy per server instance) ----------
 export class Store {
@@ -92,7 +94,7 @@ class Ctx {
   cacheGet(k) {
     if (k in this.cacheWrites) { const w = this.cacheWrites[k]; return w ? w.v : null; }
     if (k in this.req.cache) return this.req.cache[k];
-    this.needs.push({ kind: 'cache', key: k }); throw new Need('cache', k);
+    this.needs.push({ kind: 'cache', key: k }); return null; // collected; the run is repeated once the values are loaded
   }
   cachePut(k, v, ttl) { this.cacheWrites[k] = v === null ? null : { v, ttl: Math.min(Math.max(1, ttl || 600), 21600) }; }
   // files
@@ -132,7 +134,10 @@ export class Runner {
     const sheets = new Set(), cache = new Set(), fmeta = new Set(), fdata = new Set(), dirs = new Set();
     for (const n of needs) ({ sheet: sheets, cache, fmeta, fdata, dir: dirs })[n.kind].add(n.key);
     const jobs = [];
-    if (sheets.size) jobs.push(this.locked(() => this.store.load(sql, [...sheets].map((n) => this.store.byName(n)).filter(Boolean).map((b) => b.sid))));
+    if (sheets.size) { // load every tab that is not in memory yet (except big ones nobody asked for): one trip instead of one per tab
+      for (const b of this.store.bySid.values()) if (!b.loaded && !HEAVY.has(b.name)) sheets.add(b.name);
+      jobs.push(this.locked(() => this.store.load(sql, [...sheets].map((n) => this.store.byName(n)).filter((b) => b && !b.loaded).map((b) => b.sid))));
+    }
     if (cache.size) jobs.push(sql`select k, v from gs_kv where scope = 'C' and k = any(${[...cache]}) and (exp is null or exp > now())`.then((r) => { for (const k of cache) req.cache[k] = null; for (const x of r) req.cache[x.k] = x.v; }));
     const metaIds = new Set([...fmeta, ...fdata].filter((id) => !(id in req.fmeta)));
     if (metaIds.size) jobs.push(sql`select id, folder, name, mime, size, created from gs_files where id = any(${[...metaIds]})`.then((r) => { for (const id of metaIds) req.fmeta[id] = null; for (const x of r) req.fmeta[x.id] = { id: x.id, folder: x.folder, name: x.name, mime: x.mime, size: x.size, created: +new Date(x.created) }; }));
