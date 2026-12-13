@@ -2,6 +2,7 @@
 // The web page and the camera scanner page send {fn, args} here, the same way they called Apps Script before.
 import postgres from 'npm:postgres@3.4.5';
 import nodemailer from 'npm:nodemailer@6.9.16';
+import { encodeBase64, decodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { Runner } from './runtime.js';
 import { enc, dec } from './gas.js';
 import { create, FNS } from './app.js';
@@ -52,8 +53,34 @@ async function mailNote(ok: boolean, err?: string) {
     if (!ok) await sql`insert into gs_kv (scope, k, v) values ('M', 'LASTERR', ${new Date().toISOString() + ' ' + String(err || '').replace(/[\w.+-]+@[\w.-]+/g, '<email>').slice(0, 300)}) on conflict (scope, k) do update set v = excluded.v`;
   } catch (_) { /* never stop an email because of the counter */ }
 }
-async function mailer(m: any) {
-  try { await mailer0(m); await mailNote(true); } catch (e: any) { await mailNote(false, e && e.message); throw e; }
+// An email that Gmail refuses (wrong password, Gmail down, limit) is kept and sent again by the 15-minute job, so nothing is lost.
+function mailPack(m: any) {
+  const bl = (x: any) => x && x.bytes ? { n: x.getName ? x.getName() : (x.name || 'file'), t: x.type || x.getContentType?.() || 'application/octet-stream', b: encodeBase64(x.bytes) } : null;
+  const att = [].concat(m.attachments || []).map(bl).filter(Boolean), inl: any = {};
+  for (const [k, v] of Object.entries(m.inlineImages || {})) { const x = bl(v); if (x) inl[k] = x; }
+  const o: any = { to: m.to, cc: m.cc, bcc: m.bcc, replyTo: m.replyTo, name: m.name, subject: m.subject, body: m.body, htmlBody: m.htmlBody, att, inl };
+  let js = JSON.stringify(o); if (js.length > 4000000) { o.att = []; js = JSON.stringify(o); }
+  return js;
+}
+function mailUnpack(js: string) {
+  const o = JSON.parse(js), mk = (x: any) => ({ bytes: decodeBase64(x.b), type: x.t, getName: () => x.n });
+  const inl: any = {}; for (const [k, v] of Object.entries(o.inl || {})) inl[k] = mk(v);
+  return { ...o, attachments: (o.att || []).map(mk), inlineImages: inl };
+}
+async function mailKeep(m: any, err: string) {
+  try { await sql`insert into gs_kv (scope, k, v) values ('MQ', ${Date.now() + '-' + crypto.randomUUID().slice(0, 8)}, ${mailPack(m)})`; } catch (e: any) { console.error('mail keep failed', e && e.message, err); }
+}
+async function mailer(m: any, retry = false) {
+  try { await mailer0(m); await mailNote(true); } catch (e: any) { await mailNote(false, e && e.message); if (!retry) await mailKeep(m, String(e && e.message)); throw e; }
+}
+async function mailRetry() { // oldest first; stops at the first failure (Gmail still refusing)
+  const rows = await sql`select k, v from gs_kv where scope = 'MQ' order by k limit 60`; let sent = 0;
+  for (const r of rows) {
+    try { await mailer(mailUnpack(r.v), true); } catch (_) { break; }
+    await sql`delete from gs_kv where scope = 'MQ' and k = ${r.k}`; sent++;
+  }
+  const [{ n }] = await sql`select count(*)::int as n from gs_kv where scope = 'MQ'`;
+  return { sent, waiting: n };
 }
 async function mailer0(m: any) {
   if (!env.MAIL_OK) throw new Error('Gmail is not set (GMAIL_USER / GMAIL_APP_PASSWORD secrets missing).');
@@ -145,9 +172,9 @@ async function admin(b: any) {
   if (b.admin === 'setup') return call('setup', []);
   if (b.admin === 'grades') { const out = await runner.run((inst: any) => inst.fns.updateGrades_(inst.fns.ss_())); return out.error ? { e: String((out.error && out.error.stack) || out.error).slice(0, 1500) } : { v: out.result }; }
   if (b.admin === 'mailtest') { // sends one test email to the portal Gmail itself and tells what happened (no addresses shown)
-    let err = ''; try { await mailer({ to: E('GMAIL_USER'), subject: 'SVCC portal email test', body: 'This is a test from the SVCC ROTC portal server. If you see this, emails work.' }); } catch (e: any) { err = String(e && e.message || e).replace(/[\w.+-]+@[\w.-]+/g, '<email>').slice(0, 300); }
-    const st = await sql`select k, v from gs_kv where scope = 'M' order by k`;
-    return { v: { mailOk: env.MAIL_OK, sent: !err, error: err, stats: st.map((x: any) => x.k + '=' + (x.k === 'LASTERR' ? String(x.v).replace(/[\w.+-]+@[\w.-]+/g, '<email>') : x.v)) } };
+    let err = ''; try { await mailer({ to: E('GMAIL_USER'), subject: 'SVCC portal email test', body: 'This is a test from the SVCC ROTC portal server. If you see this, emails work.' }, true); } catch (e: any) { err = String(e && e.message || e).replace(/[\w.+-]+@[\w.-]+/g, '<email>').slice(0, 300); }
+    const st = await sql`select k, v from gs_kv where scope = 'M' order by k`; const [{ n: waiting }] = await sql`select count(*)::int as n from gs_kv where scope = 'MQ'`;
+    return { v: { mailOk: env.MAIL_OK, sent: !err, waiting, error: err, stats: st.map((x: any) => x.k + '=' + (x.k === 'LASTERR' ? String(x.v).replace(/[\w.+-]+@[\w.-]+/g, '<email>') : x.v)) } };
   }
   if (b.admin === 'photosToFiles') { const out = await runner.run((inst: any) => inst.fns.photosToFiles_(Number(b.max) || 120)); return out.error ? { e: msg(out.error) } : { v: out.result }; }
   // Old log rows go to Google Drive as Excel (tools/ArchiveLogsToDrive.gs in the old Apps Script asks for them, saves the file, then says done)
@@ -263,6 +290,7 @@ async function cron() {
   });
   const res: Record<string, string> = {};
   for (const h of [...new Set(due)]) { if (!FNS.includes(h)) continue; const r = await call(h, [{}]); res[h] = r.e ? 'error: ' + r.e : 'ok'; }
+  try { const mr = await mailRetry(); if (mr.sent || mr.waiting) res.mailRetry = mr.sent + ' sent, ' + mr.waiting + ' waiting'; } catch (e: any) { res.mailRetry = 'error: ' + (e && e.message); }
   return { v: res };
 }
 function nextHour(h: number) { // next time it is h:00 in Manila
