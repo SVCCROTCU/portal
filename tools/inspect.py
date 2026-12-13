@@ -237,3 +237,18 @@ if "tzfix" in TXT.split():
 for w in TXT.split():
     if w.startswith("tzfix-go"):  # tzfix-go=-15
         h = int(w.split("=")[1]); print("\ntzfix apply", h, ":", json.dumps(post({"admin": "shiftDates", "key": k, "sheets": TZS, "hours": h}).get("v")))
+
+if "tzcmp" in TXT.split():  # date-typed time vs a later text time on the same row (hours; positive = the date is AFTER the later event = wrong)
+    import datetime as _dt
+    def t(x):
+        if isinstance(x, dict) and "$d" in x: return x["$d"] / 3600000.0
+        try: return ((_dt.datetime.strptime(str(x)[:16], "%Y-%m-%d %H:%M") - _dt.timedelta(hours=8)).replace(tzinfo=_dt.timezone.utc).timestamp()) / 3600.0
+        except Exception: return None
+    for name, a, bs in (("Voice", "TIMESTAMP", ("REVIEWED ON", "REPLY ON")), ("Inquiries", "TIMESTAMP", ("LAST UPDATE",)), ("Messages", "TIMESTAMP", ())):
+        v = post({"admin": "export", "key": k, "sheet": name}).get("v") or []; H = [str(h) for h in v[0]] if v else []
+        for i, r in enumerate(v[1:]):
+            x = r[H.index(a)]
+            if not (isinstance(x, dict) and "$d" in x): continue
+            out = [(b, round(t(x) - t(r[H.index(b)]), 1)) for b in bs if t(r[H.index(b)]) is not None]
+            nb = [round(t(x) - t(v[j][H.index(a)]), 1) for j in (i, i + 2) if 0 < j < len(v) and t(v[j][H.index(a)]) is not None]
+            print("tzcmp", name, "row", i + 1, "vs same row:", out, "vs rows before/after:", nb, "hour-of-day(Manila):", int((t(x) + 8) % 24))
