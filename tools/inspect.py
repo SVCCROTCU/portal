@@ -120,3 +120,19 @@ if "att" in TXT.split():
         H = [str(x).strip() for x in v[0]]; print(" ", name, "header", H[:8], "rows", len(v) - 1)
         if cols and all(c in H for c in cols): print("   by", cols, dict(Counter(tuple(mask(str(r[H.index(c)])) if c == "EVENT" else (str(r[H.index(c)].get("$d")) if isinstance(r[H.index(c)], dict) else str(r[H.index(c)])) for c in cols) for r in v[1:])))
         if name == "Scan Log": print("   last stamps:", [ (str(r[0].get("$d")) if isinstance(r[0], dict) else mask(r[0])) for r in v[-3:]])
+
+if "orient" in TXT:
+    from collections import Counter
+    v = post({"admin": "export", "key": k, "sheet": "Special Attendance"}).get("v") or []
+    H = [str(x).strip() for x in v[0]]; sn = [str(r[H.index("STUDENT NUMBER")]).strip().upper() for r in v[1:]]
+    print("\norientation rows", len(sn), "distinct SN", len(set(sn)), "dup SNs", sum(1 for x, c in Counter(sn).items() if c > 1))
+    print(" TD values", dict(Counter(str(r[0]) for r in v[1:])), "STATUS", dict(Counter(str(r[H.index("STATUS")]) for r in v[1:])))
+    aer = post({"admin": "export", "key": k, "sheet": "AER"}).get("v") or []; A = [str(x).strip() for x in aer[0]]
+    m = {str(r[A.index("STUDENT NUMBER")]).strip().upper(): r for r in aer[1:] if r}
+    kinds = Counter()
+    for x in set(sn):
+        r = m.get(x)
+        if not r: kinds["not in AER"] += 1; continue
+        kinds[(str(r[A.index("ROLE")]), "dropped" if str(r[A.index("DROP TYPE")]).strip() else "", str(r[A.index("STATUS")]))] += 1
+    print(" by role/drop/status:", dict(kinds))
+    print(" Special Events tab:", len(post({"admin": "export", "key": k, "sheet": "Special Events"}).get("v") or []))
