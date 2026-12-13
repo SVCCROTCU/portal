@@ -136,3 +136,14 @@ if "orient" in TXT:
         kinds[(str(r[A.index("ROLE")]), "dropped" if str(r[A.index("DROP TYPE")]).strip() else "", str(r[A.index("STATUS")]))] += 1
     print(" by role/drop/status:", dict(kinds))
     print(" Special Events tab:", len(post({"admin": "export", "key": k, "sheet": "Special Events"}).get("v") or []))
+
+if "tz" in TXT.split():
+    from collections import Counter
+    import datetime as _dt
+    for name in ("AER", "Voice", "Tasks", "Announcements", "Inquiries", "Holidays", "TD Schedule", "Accounts"):
+        v = post({"admin": "export", "key": k, "sheet": name}).get("v") or []
+        c = Counter()
+        for r in v[1:]:
+            for x in r:
+                if isinstance(x, dict) and "$d" in x: c[_dt.datetime.utcfromtimestamp(x["$d"] / 1000).strftime("%H:%M")] += 1
+        print("tz", name, c.most_common(6))
