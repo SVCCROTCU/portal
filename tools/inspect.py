@@ -80,3 +80,22 @@ if m:
     print("\nrestore" + (m.group(1) or "") + ":")
     for n, x in (r.get("v") or {}).items(): print(" ", n, x)
     if "v" not in r: print(r)
+
+if "units" in TXT:
+    aer = post({"admin": "export", "key": k, "sheet": "AER"}).get("v") or []
+    acc = post({"admin": "export", "key": k, "sheet": "Accounts"}).get("v") or []
+    H = [str(x).strip() for x in aer[0]]; ix = lambda n: H.index(n)
+    ah = [str(x).strip() for x in acc[0]] if acc else []
+    has = set(str(r[0]).strip().upper() for r in acc[1:] if r) if acc else set()
+    from collections import Counter
+    co, pl, plg, hc, acct, st = Counter(), Counter(), Counter(), Counter(), Counter(), Counter()
+    for r in aer[1:]:
+        if not r or str(r[ix("ROLE")]).strip() != "CADET" or str(r[ix("DROP TYPE")]).strip(): continue
+        b, c, p = [str(r[ix(n)]).strip() for n in ("BATTALION", "COMPANY", "PLATOON")]; g = str(r[ix("GENDER")]).strip().upper()
+        co[(b, c)] += 1; pl[(b, c, p)] += 1; plg[(b, c, p, g)] += 1
+        if str(r[ix("HARD COPY")]).strip() == "SUBMITTED" or str(r[ix("STATUS")]).strip() == "ACTIVE": hc[(b, c, p)] += 1
+        if str(r[ix("STUDENT NUMBER")]).strip().upper() in has: acct[(b, c, p)] += 1
+        st[str(r[ix("STATUS")]).strip()] += 1
+    print("\nunits (active cadets, not dropped): statuses", dict(st))
+    for key in sorted(co): print(" COMPANY", key, co[key], "OVER" if key[1] not in ("HQ", "COCC") and co[key] > 111 else "")
+    for key in sorted(pl): print(" PLATOON", key, "all", pl[key], "| hardcopy/active", hc[key], "| with account", acct[key], "| F", plg[key + ("FEMALE",)], "M", plg[key + ("MALE",)], "OVER" if key[1] not in ("HQ", "COCC") and pl[key] > 37 else "")
