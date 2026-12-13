@@ -56,6 +56,8 @@ if pv:
     for r in pv[1:]:
         sn = str(r[H["STUDENT NUMBER"]]).upper() if len(r) > H["STUDENT NUMBER"] else ""
         a = ar.get(sn, ("NO ACCOUNT", ""))
-        print("  role=%s acct=%s approved=%s position=%r" % (r[H["ROLE"]] if len(r) > H["ROLE"] else "", a[0], a[1], pos_(r[H["POSITION"]]) if len(r) > H["POSITION"] else ""))
+        cl = next((x[AA["CLASS"]] for x in acc[1:] if str(x[AA["USERNAME"]]).upper() == sn), "")
+        g = lambda n: (r[H[n]] if len(r) > H[n] else "")
+        print("  role=%s class=%s approved=%s batt=%r company=%r platoon=%r unit2=%r position=%r" % (g("ROLE"), cl, a[1], g("BATTALION"), g("COMPANY"), g("PLATOON"), g("UNIT 2"), pos_(g("POSITION"))))
 if "setup" in open("tools/inspect.txt").read():
     r = post({"admin": "setup", "key": k}); print("\nsetup:", "ok" if "v" in r else "error: " + str(r.get("e"))[:200])
