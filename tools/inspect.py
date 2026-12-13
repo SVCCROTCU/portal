@@ -203,3 +203,15 @@ if "nf" in TXT.split():
         t = " | ".join(str(x) for x in r[:4])
         if "SLOW" in t: continue
         print(" ", ts(r[0]), "|", " | ".join(mask(x)[:120] for x in r[1:4]))
+if "mail" in TXT.split():
+    from collections import Counter
+    import datetime as _dt
+    q = post({"admin": "export", "key": k, "sheet": "Mail Queue"}).get("v") or []
+    print("\nmail queue status counts:", dict(Counter(str(r[3]) for r in q[1:])))
+    e = post({"admin": "export", "key": k, "sheet": "Email Log"}).get("v") or []
+    H = [str(x) for x in e[0]] if e else []
+    j = next((i for i, h in enumerate(H) if "STATUS" in h.upper()), None)
+    def day(x):
+        if isinstance(x, dict): return _dt.datetime.utcfromtimestamp(x["$d"] / 1000 + 8 * 3600).strftime("%Y-%m-%d")
+        return str(x)[:10]
+    print(" email log status by day (last 3 days):", dict(Counter((day(r[0]), str(r[j]) if j is not None else "?") for r in e[1:] if day(r[0]) >= "2026-12-11")))
