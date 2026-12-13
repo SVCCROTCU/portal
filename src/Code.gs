@@ -2509,6 +2509,8 @@ function taskDelegate1_(token, parentId, officerSn, title, details, due) {
   } finally { lock.releaseLock(); }
 }
 // ---- task emails: new / updated task, returned or verified, submitted, and reminders (due tomorrow, due today, overdue) ----
+// server link for the email read-receipt (?px) and calendar feed (?cal); the website (PAGES_URL) cannot answer these
+function apiQ_(q) { var u = ''; try { u = ScriptApp.getService().getUrl() || ''; } catch (e) {} return u ? u + (u.indexOf('?') < 0 ? '?' : '&') + q : ''; }
 function portalUrl_() { if (PAGES_URL) return PAGES_URL; try { return ScriptApp.getService().getUrl() || ''; } catch (e) { return ''; } }
 function dDiff_(a, b) { var x = String(a).split('-'), y = String(b).split('-'); return Math.round((Date.UTC(+x[0], +x[1] - 1, +x[2]) - Date.UTC(+y[0], +y[1] - 1, +y[2])) / 86400000); }
 function taskBox_(title, details, by, assigned, due) {
@@ -4103,7 +4105,7 @@ function broadcastSend(token, title, body, email) {
     var url = ''; try { url = portalUrl_(); } catch (e1) {}
     var to = []; cadets_(ss, true).forEach(function (r) { if (r.EMAIL) to.push([r['STUDENT NUMBER'], r.NAME, r.EMAIL]); }); officers_(ss).forEach(function (r) { if (r.EMAIL) to.push([r['STUDENT NUMBER'], r.NAME, r.EMAIL]); }); tseStaff_(ss).forEach(function (r) { if (r.EMAIL) to.push([r.USERNAME, r.NAME, r.EMAIL]); });
     to.forEach(function (p) { try {   // over today's limit the email waits in the Mail Queue and goes out automatically
- var px = url ? '<img src="' + url + '?px=' + Utilities.base64EncodeWebSafe('B' + id + '|' + String(p[0]).toUpperCase()) + '" width="1" height="1" style="display:none" alt="">' : ''; sendMail_({ to: p[2], name: UNIT, subject: UNIT + ': IMPORTANT - ' + title, htmlBody: mailShell_(p[1], '<p style="font-size:16px"><b>' + esc_(title) + '</b></p><p>' + esc_(body).replace(/\n/g, '<br>') + '</p>' + (url ? '<p><a href="' + url + '">Open the portal</a> and press "I have read this".</p>' : '') + px) }); sent++; } catch (e3) { skipped++; } });
+ var pxu = apiQ_('px=' + Utilities.base64EncodeWebSafe('B' + id + '|' + String(p[0]).toUpperCase())), px = pxu ? '<img src="' + pxu + '" width="1" height="1" style="display:none" alt="">' : ''; sendMail_({ to: p[2], name: UNIT, subject: UNIT + ': IMPORTANT - ' + title, htmlBody: mailShell_(p[1], '<p style="font-size:16px"><b>' + esc_(title) + '</b></p><p>' + esc_(body).replace(/\n/g, '<br>') + '</p>' + (url ? '<p><a href="' + url + '">Open the portal</a> and press "I have read this".</p>' : '') + px) }); sent++; } catch (e3) { skipped++; } });
     s.getRange(s.getLastRow(), 7).setValue(sent);
   }
   try { var cc = CacheService.getScriptCache(); cadets_(ss, true).forEach(function (r) { cc.remove('BDG|' + String(r['STUDENT NUMBER']).toUpperCase()); }); } catch (e4) {}
@@ -4155,7 +4157,7 @@ function taskPhoto(token, fileId) {
 }
 // ---- calendar feed (.ics): TD dates, evaluation opening, tasks due, makeup dates. Add the link in Google Calendar > Other calendars > From URL. ----
 function calSig_(sn) { var p = PropertiesService.getScriptProperties(), sec = p.getProperty('CAL_SECRET'); if (!sec) { sec = Utilities.getUuid(); p.setProperty('CAL_SECRET', sec); } return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sec + '|' + String(sn).toUpperCase(), Utilities.Charset.UTF_8)).slice(0, 14); }
-function calLink(token) { var w = who_(token), sn = String(w.u.sn).toUpperCase(), url = ''; try { url = portalUrl_(); } catch (e) {} return { ok: true, url: url ? url + '?cal=' + encodeURIComponent(sn + '.' + calSig_(sn)) : '' }; }
+function calLink(token) { var w = who_(token), sn = String(w.u.sn).toUpperCase(), url = apiQ_('cal=' + encodeURIComponent(sn + '.' + calSig_(sn))); return { ok: true, url: url }; }
 function icsEsc_(t) { return String(t || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
 function calFeed_(k) {
   var p = String(k || '').split('.'), sn = String(p[0] || '').toUpperCase(), out = ContentService.createTextOutput('');
