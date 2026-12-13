@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SVCCROTCU Portal: Download data</title>
+<title>SVCCROTCU Portal: Data (Admin Officer)</title>
 <style>
 body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f4f5f0;color:#1d2419}
 header{background:#1f3d17;color:#fff;padding:18px 20px}header h1{margin:0;font-size:20px;letter-spacing:.5px}header p{margin:4px 0 0;color:#cfe3bf;font-size:13px}
@@ -11,7 +11,7 @@ button{background:#3b5a2a;color:#fff;border:0;border-radius:8px;padding:10px 16p
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px;border-bottom:1px solid #e6e9df;text-align:left}td:last-child{text-align:right}
 #msg{margin-top:10px;font-size:14px}.err{color:#c0392b}.ok{color:#2e7d32}.hide{display:none}
 </style></head><body>
-<header><h1>SVCCROTCU Portal: Download data</h1><p>For the Admin Officer only. Every tab of the portal can be downloaded as Excel.</p></header>
+<header><h1>SVCCROTCU Portal: Download data</h1><p>For the Admin Officer only. Every tab of the portal can be downloaded as Excel. The registrar's list is uploaded here.</p></header>
 <main>
 <section class="card" id="vLogin">
   <label for="u">Admin Officer username</label><input id="u" autocomplete="username">
@@ -22,6 +22,11 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px;borde
 <section class="card hide" id="vData">
   <button id="all">Download ALL tabs (one Excel file)</button><button class="alt" id="grades">Download GRADES only</button><button class="alt" id="out">Log out</button>
   <div id="msg2"></div>
+  <div style="border:1px solid #d5d9cd;border-radius:10px;padding:12px;margin:14px 0">
+    <b>Upload the registrar's list</b>
+    <p style="font-size:13px;color:#667060;margin:6px 0">Excel or CSV file from the registrar. The first row must have the column names (NAME, STUDENT NO., COURSE, YEAR LEVEL, SECTION). It replaces the whole REGISTRAR list, then every cadet is checked again (enrolled / name mismatch).</p>
+    <input type="file" id="regf" accept=".xlsx,.xls,.csv"><button id="regup" disabled>Upload registrar list</button><div id="msg3"></div>
+  </div>
   <table id="tbl"><thead><tr><th>Tab</th><th>Rows</th><th></th></tr></thead><tbody></tbody></table>
 </section>
 </main>
@@ -59,6 +64,27 @@ function dl(names, file) {
   };
   Promise.resolve(next()).catch(function (e) { say('msg2', e.message); });
 }
+var REG = null;
+$('regf').onchange = function () {
+  REG = null; $('regup').disabled = true; var f = this.files[0]; if (!f) return;
+  var rd = new FileReader(); rd.onload = function () {
+    try {
+      var wb = XLSX.read(new Uint8Array(rd.result), { type: 'array', raw: true }), ws = wb.Sheets[wb.SheetNames[0]];
+      var rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' }), hi = -1;
+      for (var i = 0; i < Math.min(rows.length, 20); i++) { var r = rows[i].map(String); if (r.some(function (x) { return /STUDENT\s*(NO|NUM|#)/i.test(x); }) && r.some(function (x) { return /^\s*NAME/i.test(x); })) { hi = i; break; } }
+      if (hi < 0) { say('msg3', 'No header row with NAME and STUDENT NO. found in the first sheet.'); return; }
+      REG = rows.slice(hi).filter(function (r, j) { return j === 0 || r.some(function (x) { return String(x).trim(); }); });
+      say('msg3', (REG.length - 1) + ' students found in "' + wb.SheetNames[0] + '". Click Upload registrar list.', true); $('regup').disabled = false;
+    } catch (e) { say('msg3', 'Cannot read this file: ' + e.message); }
+  }; rd.readAsArrayBuffer(f);
+};
+$('regup').onclick = function () {
+  if (!REG || !confirm('Replace the whole REGISTRAR list with ' + (REG.length - 1) + ' students?')) return;
+  $('regup').disabled = true; say('msg3', 'Uploading and checking the cadets... (this can take a minute)', true);
+  post({ admin: 'registrar', token: TOKEN, rows: REG }).then(function (r) {
+    say('msg3', 'Uploaded ' + r.rows + ' students.' + (r.enrolled != null ? ' Newly enrolled cadets: ' + r.enrolled + '.' : ' The check will run again tonight' + (r.warn ? ' (' + r.warn + ')' : '') + '.'), true); return list();
+  }).catch(function (e) { say('msg3', e.message); $('regup').disabled = false; });
+};
 $('all').onclick = function () { dl(window.TABS || [], 'Portal data'); };
 $('grades').onclick = function () { dl(['GRADES'], 'Grades'); };
 $('out').onclick = function () { post({ fn: 'logout', args: [TOKEN] }).catch(function () { }); TOKEN = ''; $('vData').classList.add('hide'); $('vLogin').classList.remove('hide'); };

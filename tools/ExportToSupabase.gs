@@ -69,6 +69,8 @@ function supaTab_(sh, name) {
   var nr = sh.getLastRow(), nc = sh.getLastColumn(), v = nr && nc ? sh.getRange(1, 1, nr, nc).getValues() : [];
   v = v.map(function (r) { return r.map(function (x) { return x instanceof Date ? { $d: x.getTime() } : x; }); });
   var meta = { frozen: sh.getFrozenRows(), hidden: sh.isSheetHidden(), maxCols: sh.getMaxColumns() };
+  // text columns (Format > Number > Plain text) stay text in the new portal
+  if (nc) { try { var f = sh.getRange(Math.min(Math.max(nr, 1), 2), 1, 1, nc).getNumberFormats()[0], fm = {}, any = false; f.forEach(function (x, j) { if (x === '@') { fm[j + 1] = '@'; any = true; } }); if (any) meta.fmt = fm; } catch (eF) {} }
   // sent in parts of about 3 MB (photos are big)
   var s = 0, first = true;
   do {

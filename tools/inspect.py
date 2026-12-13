@@ -41,3 +41,5 @@ def ts(x): return x if not isinstance(x, dict) else "d" + str(x.get("$d"))
 print("by fn/type (last 400):", dict(collections.Counter("%s/%s" % (r[1] if len(r) > 1 else "", r[3] if len(r) > 3 else "") for r in e[-400:])))
 for r in [r for r in e[1:] if len(r) > 3 and r[3] != "SLOW"][-40:]:
     print(ts(r[0]), "|", r[1], "|", r[3], "|", mask(r[4] if len(r) > 4 else ""), "|", mask(r[6] if len(r) > 6 else "")[:200])
+if "setup" in open("tools/inspect.txt").read():
+    r = post({"admin": "setup", "key": k}); print("\nsetup:", "ok" if "v" in r else "error: " + str(r.get("e"))[:200])

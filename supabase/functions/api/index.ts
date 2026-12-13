@@ -100,7 +100,10 @@ async function admin(b: any) {
       const all = rows.map((v, i) => ({ sid: s.sid, r: start + i, v: t.json((v || []).map((x: any) => enc(dec(x)))), seq })).filter((x) => x.v);
       for (let i = 0; i < all.length; i += 5000) await t`insert into gs_rows ${t(all.slice(i, i + 5000), 'sid', 'r', 'v', 'seq')}`;
       const [{ n }] = await t`select coalesce(max(r) + 1, 0) as n from gs_rows where sid = ${s.sid}`;
-      await t`update gs_sheet set epoch = epoch + 1, seq = ${seq}, nrows = ${n}${b.meta ? t`, meta = ${t.json(b.meta)}` : t``} where sid = ${s.sid}`;
+      // keep the column formats (text columns) the tab already had when the upload does not bring its own
+      let meta = b.meta ? Object.assign({}, b.meta) : null;
+      if (meta && !meta.fmt) { const [o] = await t`select meta from gs_sheet where sid = ${s.sid}`; if (o && o.meta && o.meta.fmt) meta.fmt = o.meta.fmt; }
+      await t`update gs_sheet set epoch = epoch + 1, seq = ${seq}, nrows = ${n}${meta ? t`, meta = ${t.json(meta)}` : t``} where sid = ${s.sid}`;
     });
     return { v: { ok: true } };
   }
@@ -118,6 +121,28 @@ async function admin(b: any) {
   }
   if (b.admin === 'delete') { await sql`delete from gs_sheet where name = ${b.sheet}`; return { v: { ok: true } }; }
   if (b.admin === 'setup') return call('setup', []);
+  if (b.admin === 'registrar') { // the Admin Officer uploads the registrar's list (Excel): it replaces the REGISTRAR tab, then the cadets are checked against it
+    const rows: any[][] = (Array.isArray(b.rows) ? b.rows : []).filter((r: any) => Array.isArray(r)).map((r: any[]) => r.map((x) => (x == null ? '' : String(x).trim())));
+    const h = rows[0] || [], cs = h.findIndex((x) => /STUDENT\s*(NO|NUM|#)/i.test(x)), cn = h.findIndex((x) => /^\s*NAME/i.test(x));
+    if (cs < 0 || cn < 0) return { e: 'The first row must have the column names, including NAME and STUDENT NO.' };
+    const data = rows.slice(1).filter((r) => String(r[cs] || '').trim());
+    if (data.length < 10) return { e: 'Only ' + data.length + ' student(s) found. Check the file: it was not uploaded.' };
+    const w = Math.max(...rows.map((r) => r.length)), fmt: any = {}; for (let j = 1; j <= w; j++) fmt[j] = '@';
+    await sql.begin(async (t: any) => {
+      await t`select pg_advisory_xact_lock(7701)`;
+      const [{ seq }] = await t`select nextval('gs_seq') as seq`;
+      let [s] = await t`select sid, meta from gs_sheet where name = 'REGISTRAR'`;
+      if (!s) [s] = await t`insert into gs_sheet (name, pos, epoch, seq, nrows) values ('REGISTRAR', coalesce((select max(pos) + 1 from gs_sheet), 0), 0, ${seq}, 0) returning sid, meta`;
+      await t`delete from gs_rows where sid = ${s.sid}`;
+      const all = [h].concat(data).map((v, i) => ({ sid: s.sid, r: i, v: t.json(v), seq }));
+      for (let i = 0; i < all.length; i += 5000) await t`insert into gs_rows ${t(all.slice(i, i + 5000), 'sid', 'r', 'v', 'seq')}`;
+      const meta = Object.assign({}, s.meta || {}, { fmt, frozen: 1 });
+      await t`update gs_sheet set epoch = epoch + 1, seq = ${seq}, nrows = ${all.length}, meta = ${t.json(meta)} where sid = ${s.sid}`;
+    });
+    const out = await runner.run((inst: any) => { const f = inst.fns, ss = f.ss_(); let by = 'Admin Officer'; try { if (b.token) by = f.who_(b.token).u.name || by; } catch (_) { /* setup key */ } const n = f.recheckRegistrar_(ss); f.log_(ss, 'REGISTRAR', by, 'Registrar list uploaded: ' + data.length + ' students. Newly enrolled: ' + n + '.'); return n; });
+    if (out.error) return { v: { ok: true, rows: data.length, enrolled: null, warn: msg(out.error) } };
+    return { v: { ok: true, rows: data.length, enrolled: out.result } };
+  }
   return { e: 'Unknown admin action.' };
 }
 
