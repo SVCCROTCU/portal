@@ -102,3 +102,6 @@ if "units" in TXT:
 
 if "tds" in TXT:
     print("\nTD Schedule:"); [print(" ", r[:3]) for r in (post({"admin": "export", "key": k, "sheet": "TD Schedule"}).get("v") or [])[:8]]
+
+if "grades" in TXT:
+    r = post({"admin": "grades", "key": k}); print("\ngrades:", r.get("v") if "v" in r else "ERROR\n" + "\n".join(mask(l) for l in str(r.get("e")).split("\n")[:10]))
