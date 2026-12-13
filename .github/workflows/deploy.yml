@@ -42,8 +42,9 @@ jobs:
       - name: Database
         id: db
         run: |
-          supabase link --project-ref "$PROJECT_ID" --password "$SUPABASE_DB_PASSWORD"
-          supabase db push --linked --include-all --password "$SUPABASE_DB_PASSWORD"
+          set -o pipefail
+          supabase link --project-ref "$PROJECT_ID" --password "$SUPABASE_DB_PASSWORD" 2>&1 | tee -a /tmp/db.log
+          supabase db push --linked --include-all --password "$SUPABASE_DB_PASSWORD" 2>&1 | tee -a /tmp/db.log
 
       - name: Server
         id: server
@@ -54,11 +55,12 @@ jobs:
           OWNER=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')
           PAGES_URL="https://$OWNER.github.io/${{ github.event.repository.name }}/"
           CRON_KEY=$(printf '%s' "$SUPABASE_DB_PASSWORD-cron" | sha256sum | cut -c1-40)
+          set -o pipefail
           supabase secrets set --project-ref "$PROJECT_ID" PAGES_URL="$PAGES_URL" SETUP_KEY="$SUPABASE_DB_PASSWORD" CRON_KEY="$CRON_KEY"
           if [ -n "$GMAIL_USER" ] && [ -n "$GMAIL_APP_PASSWORD" ]; then
             supabase secrets set --project-ref "$PROJECT_ID" GMAIL_USER="$GMAIL_USER" GMAIL_APP_PASSWORD="$GMAIL_APP_PASSWORD"
           fi
-          supabase functions deploy api --project-ref "$PROJECT_ID" --no-verify-jwt --use-api
+          supabase functions deploy api --project-ref "$PROJECT_ID" --no-verify-jwt --use-api 2>&1 | tee -a /tmp/server.log
 
       - name: Web page
         id: web
@@ -97,7 +99,18 @@ jobs:
             echo "web: ${{ steps.web.outcome }} ${{ steps.pages.outcome }} ${{ steps.pages.outputs.page_url }}"
             echo "ping: $(head -c 300 ping.txt 2>/dev/null)"
             echo "login test: $(head -c 300 login.txt 2>/dev/null)"
-          } > /tmp/status.txt
+            echo "--- database log"; tail -n 40 /tmp/db.log 2>/dev/null
+            echo "--- server log"; tail -n 40 /tmp/server.log 2>/dev/null
+          } > /tmp/raw.txt
+          # never write secrets into the status file
+          python3 - <<'PY'
+          import os
+          t = open('/tmp/raw.txt').read()
+          for k in ('SUPABASE_DB_PASSWORD', 'SUPABASE_ACCESS_TOKEN', 'PROJECT_ID'):
+              v = os.environ.get(k)
+              if v: t = t.replace(v, '***' + k + '***')
+          open('/tmp/status.txt', 'w').write(t)
+          PY
           git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
           git fetch origin deploy-status:deploy-status 2>/dev/null || true
           git checkout --orphan st 2>/dev/null; git rm -rq --cached . 2>/dev/null || true
