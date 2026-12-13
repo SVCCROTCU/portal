@@ -34,7 +34,7 @@ var DROP_TYPES = ['DROPPED', 'NOT RETURNING']; // DROPPED = enrolled but stopped
 var PH_HEAD = ['USERNAME', 'PHOTO', 'UPDATED'];
 var ADM_HEAD = ['USERNAME', 'NAME', 'EMAIL', 'POSITION', 'PASSWORD (type it here; it is hashed and erased)', 'STATUS', 'RANK'];
 var ANN_HEAD = ['ID', 'TIMESTAMP', 'TYPE', 'BATTALION', 'COMPANY', 'PLATOON', 'TITLE', 'BODY', 'BY', 'BY ROLE', 'STATUS', 'REVIEWED BY', 'REVIEWED ON', 'IMAGE', 'FILE']; // TYPE: OFFICIAL / UNIT. STATUS: PUBLISHED / PENDING / REJECTED / REMOVED
-var VOICE_HEAD = ['ID', 'TIMESTAMP', 'STUDENT NUMBER', 'NAME', 'BATTALION', 'COMPANY', 'PLATOON', 'TYPE', 'TO', 'TEXT', 'STATUS', 'REVIEWED BY', 'REVIEWED ON', 'ANONYMOUS', 'CATEGORY']; // TYPE: SHOUT-OUT / SUGGESTION / COMPLAINT (with a CATEGORY). STATUS: PENDING / APPROVED / REJECTED
+var VOICE_HEAD = ['ID', 'TIMESTAMP', 'STUDENT NUMBER', 'NAME', 'BATTALION', 'COMPANY', 'PLATOON', 'TYPE', 'TO', 'TEXT', 'STATUS', 'REVIEWED BY', 'REVIEWED ON', 'ANONYMOUS', 'CATEGORY', 'REPLY', 'REPLY BY', 'REPLY ON', 'SEEN ON']; // TYPE: SHOUT-OUT / SUGGESTION / COMPLAINT (with a CATEGORY). STATUS: PENDING / APPROVED / REJECTED
 var INQ_HEAD = ['ID', 'TIMESTAMP', 'STUDENT NUMBER', 'NAME', 'BATTALION', 'COMPANY', 'PLATOON', 'CATEGORY', 'SUBJECT', 'STATUS', 'ASSIGNED TO', 'LAST UPDATE', 'ENDORSED BY', 'ENDORSED ROLE', 'ENDORSED ON', 'FROM ROLE']; // STATUS: OPEN / ANSWERED / FORWARDED / CLOSED
 var TASK_HEAD = ['ID', 'CREATED', 'ASSIGNED BY', 'ASSIGNED BY SN', 'OFFICER SN', 'OFFICER NAME', 'COMPANY', 'TITLE', 'DETAILS', 'DATE ASSIGNED', 'DUE DATE', 'STATUS', 'PROGRESS', 'ACCOMPLISHMENT', 'SUBMITTED ON', 'VERIFIED BY', 'VERIFIED ON', 'REMARKS', 'PARENT ID', 'ENTERED BY', 'TEAM ID', 'TEAM ROLE', 'ACKNOWLEDGED ON']; // ENTERED BY: filled when the Cadet Officer typed the task himself / herself. STATUS: ASSIGNED / IN PROGRESS / SUBMITTED / VERIFIED / RETURNED
 var SATT_HEAD = ['TD', 'USERNAME', 'NAME', 'POSITION', 'STATUS', 'BY', 'METHOD', 'TIMESTAMP', 'REASON']; // REASON: why the Training Team member was absent / excused (required for ABSENT, shown in the reports). The Training Team is never dropped for absences.
@@ -1919,8 +1919,8 @@ function overview(token) {
 }
 // Shout-out Wall: every approved shout-out of the whole unit, visible to everybody who is logged in. A cadet who chose to stay anonymous shows as Anonymous.
 function shoutWall(token) {
-  var w = who_(token);
-  return objs_(sh_(w.ss, 'Voice', VOICE_HEAD), VOICE_HEAD).filter(function (r) { return r.TYPE === 'SHOUT-OUT' && r.STATUS === 'APPROVED'; }).reverse().slice(0, 100).map(function (r) { var an = r.ANONYMOUS === 'YES'; return { on: r.TIMESTAMP, to: r.TO, text: r.TEXT, anon: an, from: an ? 'Anonymous' : r.NAME, unit: an ? '' : r.COMPANY + ' / ' + r.PLATOON }; });
+  var w = who_(token), RX = shoutRx_(w.ss, w.u.sn);
+  return objs_(sh_(w.ss, 'Voice', VOICE_HEAD), VOICE_HEAD).filter(function (r) { return r.TYPE === 'SHOUT-OUT' && r.STATUS === 'APPROVED'; }).reverse().slice(0, 100).map(function (r) { var an = r.ANONYMOUS === 'YES', x = RX[r.ID] || { c: {}, mine: '' }; return { id: r.ID, rx: x.c, mine: x.mine, on: r.TIMESTAMP, to: r.TO, text: r.TEXT, anon: an, from: an ? 'Anonymous' : r.NAME, unit: an ? '' : r.COMPANY + ' / ' + r.PLATOON }; });
 }
 function postAnnouncement(token, type, batt, company, platoon, title, body, suOn, suSlots, suDeadline, suBatches, img, file) {
   var w = need_(token), u = w.u, ss = w.ss; type = type === 'OFFICIAL' ? 'OFFICIAL' : 'UNIT'; title = String(title || '').trim(); body = String(body || '').replace(/\s+$/, '');
@@ -2084,7 +2084,7 @@ function submitVoice(token, type, to, text, anon, cat) {
   return { ok: true, msg: type === 'COMPLAINT' ? 'Your complaint (' + cat + ') was sent to the officers. They will read it.' : type === 'SHOUT-OUT' ? 'Thank you! Your shout-out will show on the Shout-out Wall once an officer approves it' + (anon ? ' (as Anonymous).' : '.') : 'Thank you! Your suggestion was sent to the officers.' };
 }
 function myVoice(token) {
-  var w = who_(token); return objs_(sh_(w.ss, 'Voice', VOICE_HEAD), VOICE_HEAD).filter(function (r) { return r['STUDENT NUMBER'] === w.u.sn; }).reverse().map(function (r) { return { id: r.ID, on: r.TIMESTAMP, type: r.TYPE, to: r.TO, text: r.TEXT, status: r.STATUS, anon: r.ANONYMOUS === 'YES', reviewedOn: tsx_(r['REVIEWED ON']), cat: r.CATEGORY || '' }; });
+  var w = who_(token); return objs_(sh_(w.ss, 'Voice', VOICE_HEAD), VOICE_HEAD).filter(function (r) { return r['STUDENT NUMBER'] === w.u.sn; }).reverse().map(function (r) { return { id: r.ID, on: r.TIMESTAMP, type: r.TYPE, to: r.TO, text: r.TEXT, status: r.STATUS, anon: r.ANONYMOUS === 'YES', reviewedOn: tsx_(r['REVIEWED ON']), cat: r.CATEGORY || '', reply: r.REPLY || '', replyBy: r['REPLY BY'] || '', replyOn: tsx_(r['REPLY ON']), seen: tsx_(r['SEEN ON']) }; });
 }
 // The cadet deletes his / her own message; a reviewer deletes one of his / her company.
 function voiceDelete(token, id) {
@@ -2096,13 +2096,39 @@ function voiceDelete(token, id) {
 function voiceScope_(w) { var u = w.u; return function (r) { return u.full || ownUnits_(u).some(function (x) { return r.BATTALION === x[0] && r.COMPANY === x[1]; }); }; }
 function listVoice(token) {
   var w = need_(token), f = voiceScope_(w);
-  return objs_(sh_(w.ss, 'Voice', VOICE_HEAD), VOICE_HEAD).filter(f).reverse().slice(0, 200).map(function (r) { return { id: r.ID, on: r.TIMESTAMP, sn: r['STUDENT NUMBER'], name: r.NAME, unit: r.COMPANY + ' / ' + r.PLATOON, type: r.TYPE, to: r.TO, text: r.TEXT, status: r.STATUS, by: r['REVIEWED BY'], reviewedOn: r['REVIEWED ON'], anon: r.ANONYMOUS === 'YES', cat: r.CATEGORY || '' }; });
+  return objs_(sh_(w.ss, 'Voice', VOICE_HEAD), VOICE_HEAD).filter(f).reverse().slice(0, 200).map(function (r) { return { id: r.ID, on: r.TIMESTAMP, sn: r['STUDENT NUMBER'], name: r.NAME, unit: r.COMPANY + ' / ' + r.PLATOON, type: r.TYPE, to: r.TO, text: r.TEXT, status: r.STATUS, by: r['REVIEWED BY'], reviewedOn: r['REVIEWED ON'], anon: r.ANONYMOUS === 'YES', cat: r.CATEGORY || '', reply: r.REPLY || '', replyBy: r['REPLY BY'] || '', replyOn: tsx_(r['REPLY ON']), seen: tsx_(r['SEEN ON']) }; });
 }
 function voiceCats() { return VOICE_CATS; }
+// A reviewer answers a complaint / suggestion (before or after marking it Noted). The cadet sees the answer in Voice of Cadets; the reviewer sees an eye once the cadet has opened it.
+function replyVoice(token, id, text) {
+  var w = need_(token), s = sh_(w.ss, 'Voice', VOICE_HEAD); fixHead_(s, VOICE_HEAD); var r = objs_(s, VOICE_HEAD).filter(function (x) { return x.ID === id; })[0];
+  if (!r) return { ok: false, msg: 'Not found.' }; if (!(w.u.staff || w.u.role === 'OFFICER' || w.u.admin)) return { ok: false, msg: 'Not allowed.' }; if (!voiceScope_(w)(r)) return { ok: false, msg: 'This is not from your company.' };
+  text = String(text || '').trim(); if (text.length < 2) return { ok: false, msg: 'Please type your reply.' }; if (text.length > 1000) return { ok: false, msg: 'The reply is too long (1000 characters max).' };
+  s.getRange(r._row, ci_(VOICE_HEAD, 'REPLY'), 1, 4).setValues([[text, byTag_(w.u), stamp_(), '']]);
+  notify_(w.ss, r['STUDENT NUMBER'], 'VOICE', 'Reply to your ' + (r.TYPE === 'COMPLAINT' ? 'complaint' : r.TYPE === 'SHOUT-OUT' ? 'shout-out' : 'suggestion'), text, 'vc');
+  log_(w.ss, 'VOICE', w.u.name, 'Replied to the ' + String(r.TYPE).toLowerCase() + ' of ' + r.NAME); return { ok: true };
+}
+// The cadet opened Voice of Cadets: replies and reviews not seen yet are marked seen (the reviewer sees an eye).
+function voiceSeen(token) {
+  var w = who_(token); if (w.u.role !== 'CADET') return { ok: true }; var s = sh_(w.ss, 'Voice', VOICE_HEAD), n = 0, sn = String(w.u.sn).toUpperCase(), col = ci_(VOICE_HEAD, 'SEEN ON'); if (s.getLastColumn() < VOICE_HEAD.length) fixHead_(s, VOICE_HEAD);
+  objs_(s, VOICE_HEAD).forEach(function (r) { if (String(r['STUDENT NUMBER']).toUpperCase() === sn && !r['SEEN ON'] && (r.REPLY || r.STATUS !== 'PENDING')) { s.getRange(r._row, col).setValue(stamp_()); n++; } });
+  return { ok: true, n: n };
+}
+// Reactions on the Shout-out Wall: one reaction per person per shout-out (tap the same one again to take it back).
+var SHR_HEAD = ['SHOUT ID', 'USERNAME', 'REACTION', 'ON'], SHR_OK = ['👍', '❤️', '😂', '👏', '🔥'];
+function shoutRx_(ss, me) { var m = {}; me = String(me || '').toUpperCase(); var s = ss.getSheetByName('Shout Reactions'); if (!s) return m; vals_(s).forEach(function (r) { var id = String(r[0]); if (!id) return; var o = m[id] = m[id] || { c: {}, mine: '' }; o.c[r[2]] = (o.c[r[2]] || 0) + 1; if (String(r[1]).toUpperCase() === me) o.mine = r[2]; }); return m; }
+function shoutReact(token, id, rx) {
+  var w = who_(token), me = String(w.u.sn).toUpperCase(); id = String(id || ''); if (SHR_OK.indexOf(rx) < 0) return { ok: false, msg: 'Unknown reaction.' };
+  var ok = objs_(sh_(w.ss, 'Voice', VOICE_HEAD), VOICE_HEAD).some(function (r) { return r.ID === id && r.TYPE === 'SHOUT-OUT' && r.STATUS === 'APPROVED'; }); if (!ok) return { ok: false, msg: 'This shout-out is not on the wall.' };
+  var s = sh_(w.ss, 'Shout Reactions', SHR_HEAD), v = vals_(s), at = -1; for (var i = 0; i < v.length; i++) if (String(v[i][0]) === id && String(v[i][1]).toUpperCase() === me) { at = i; break; }
+  if (at >= 0 && v[at][2] === rx) delRow_(s, at + 2); else if (at >= 0) s.getRange(at + 2, 3, 1, 2).setValues([[rx, stamp_()]]); else s.appendRow([id, me, rx, stamp_()]);
+  var o = shoutRx_(w.ss, me)[id] || { c: {}, mine: '' }; return { ok: true, c: o.c, mine: o.mine };
+}
+
 function reviewVoice(token, id, yes) {
   var w = need_(token), s = sh_(w.ss, 'Voice', VOICE_HEAD), r = objs_(s, VOICE_HEAD).filter(function (x) { return x.ID === id; })[0];
   if (!r) return { ok: false, msg: 'Not found.' }; if (!voiceScope_(w)(r)) return { ok: false, msg: 'This is not from your company.' };
-  s.getRange(r._row, ci_(VOICE_HEAD, 'STATUS'), 1, 3).setValues([[yes ? 'APPROVED' : 'REJECTED', byTag_(w.u), stamp_()]]); log_(w.ss, 'VOICE', w.u.name, (yes ? 'Approved ' : 'Rejected ') + r.TYPE.toLowerCase() + ' of ' + r.NAME); return { ok: true };
+  fixHead_(s, VOICE_HEAD); s.getRange(r._row, ci_(VOICE_HEAD, 'STATUS'), 1, 3).setValues([[yes ? 'APPROVED' : 'REJECTED', byTag_(w.u), stamp_()]]); s.getRange(r._row, ci_(VOICE_HEAD, 'SEEN ON')).setValue(''); log_(w.ss, 'VOICE', w.u.name, (yes ? 'Approved ' : 'Rejected ') + r.TYPE.toLowerCase() + ' of ' + r.NAME); return { ok: true };
 }
 
 // ---------- Help & Inquiries (a conversation per inquiry: cadet <-> officer, forwardable to the Admin) ----------
@@ -4264,7 +4290,7 @@ function helpBadge_(ss, u, sn, seen) { // own inquiries with a new reply + the n
 }
 function voiceBadge_(ss, w, u, sn, seen) {
   seen = seen || ''; var V = objs_(sh_(ss, 'Voice', VOICE_HEAD), VOICE_HEAD);
-  if (u.role === 'CADET') return V.filter(function (r) { return String(r['STUDENT NUMBER']).toUpperCase() === sn && r.STATUS !== 'PENDING' && tsx_(r['REVIEWED ON']) > seen; }).length;
+  if (u.role === 'CADET') return V.filter(function (r) { return String(r['STUDENT NUMBER']).toUpperCase() === sn && ((r.STATUS !== 'PENDING' && tsx_(r['REVIEWED ON']) > seen) || (r.REPLY && tsx_(r['REPLY ON']) > seen)); }).length;
   if (!(u.staff || u.role === 'OFFICER')) return 0; var f = voiceScope_(w);
   return V.filter(function (r) { return r.STATUS === 'PENDING' && f(r); }).length;
 }

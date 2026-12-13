@@ -227,3 +227,6 @@ if "mail2" in TXT.split():
     print("\nemail log columns:", H)
     print(" today by hour/status:", sorted(Counter((when(r[0]), str(r[j])) for r in e[1:] if when(r[0]) >= "2026-12-13").items()))
     if nt is not None: print(" failed reasons today:", dict(Counter(mask(r[nt])[:90] for r in e[1:] if when(r[0]) >= "2026-12-13" and str(r[j]) == "FAILED")))
+
+if "mailtest" in TXT.split():
+    r = post({"admin": "mailtest", "key": k}); print("\nmailtest:", r)

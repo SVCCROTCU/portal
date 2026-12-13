@@ -44,8 +44,19 @@ const storage = SUPABASE_URL ? {
 
 // ---------- Email (Gmail with an App Password) ----------
 let tx: any = null;
+// every send is counted; the last error is kept (no addresses) so the Admin can see why emails do not go out
+async function mailNote(ok: boolean, err?: string) {
+  try {
+    const day = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), k = (ok ? 'OK|' : 'ERR|') + day;
+    await sql`insert into gs_kv (scope, k, v) values ('M', ${k}, '1') on conflict (scope, k) do update set v = (coalesce(gs_kv.v, '0')::int + 1)::text`;
+    if (!ok) await sql`insert into gs_kv (scope, k, v) values ('M', 'LASTERR', ${new Date().toISOString() + ' ' + String(err || '').replace(/[\w.+-]+@[\w.-]+/g, '<email>').slice(0, 300)}) on conflict (scope, k) do update set v = excluded.v`;
+  } catch (_) { /* never stop an email because of the counter */ }
+}
 async function mailer(m: any) {
-  if (!env.MAIL_OK) return;
+  try { await mailer0(m); await mailNote(true); } catch (e: any) { await mailNote(false, e && e.message); throw e; }
+}
+async function mailer0(m: any) {
+  if (!env.MAIL_OK) throw new Error('Gmail is not set (GMAIL_USER / GMAIL_APP_PASSWORD secrets missing).');
   if (!tx) tx = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: E('GMAIL_USER'), pass: E('GMAIL_APP_PASSWORD') } });
   const att: any[] = [];
   for (const b of [].concat(m.attachments || [])) if (b) att.push({ filename: b.getName ? b.getName() || 'file' : 'file', content: b.bytes, contentType: b.type });
@@ -133,6 +144,11 @@ async function admin(b: any) {
   if (b.admin === 'delete') { await sql`delete from gs_sheet where name = ${b.sheet}`; return { v: { ok: true } }; }
   if (b.admin === 'setup') return call('setup', []);
   if (b.admin === 'grades') { const out = await runner.run((inst: any) => inst.fns.updateGrades_(inst.fns.ss_())); return out.error ? { e: String((out.error && out.error.stack) || out.error).slice(0, 1500) } : { v: out.result }; }
+  if (b.admin === 'mailtest') { // sends one test email to the portal Gmail itself and tells what happened (no addresses shown)
+    let err = ''; try { await mailer({ to: E('GMAIL_USER'), subject: 'SVCC portal email test', body: 'This is a test from the SVCC ROTC portal server. If you see this, emails work.' }); } catch (e: any) { err = String(e && e.message || e).replace(/[\w.+-]+@[\w.-]+/g, '<email>').slice(0, 300); }
+    const st = await sql`select k, v from gs_kv where scope = 'M' order by k`;
+    return { v: { mailOk: env.MAIL_OK, sent: !err, error: err, stats: st.map((x: any) => x.k + '=' + (x.k === 'LASTERR' ? String(x.v).replace(/[\w.+-]+@[\w.-]+/g, '<email>') : x.v)) } };
+  }
   if (b.admin === 'photosToFiles') { const out = await runner.run((inst: any) => inst.fns.photosToFiles_(Number(b.max) || 120)); return out.error ? { e: msg(out.error) } : { v: out.result }; }
   // Old log rows go to Google Drive as Excel (tools/ArchiveLogsToDrive.gs in the old Apps Script asks for them, saves the file, then says done)
   if (b.admin === 'logArchive' || b.admin === 'logArchiveDone') {
