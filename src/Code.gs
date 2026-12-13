@@ -3016,8 +3016,8 @@ function adminDropCadet(token, sn, mode, reason) {
   setv_(a, p._row, AH, 'DROP TYPE', mode); setv_(a, p._row, AH, 'DROP REASON', reason); setv_(a, p._row, AH, 'DROPPED ON', today_()); setv_(a, p._row, AH, 'DROPPED BY', w.u.name); setv_(a, p._row, AH, 'STATUS', mode);
   log_(ss, mode, w.u.name, p.NAME + ' (' + p['STUDENT NUMBER'] + '): ' + reason); return { ok: true, status: mode };
 }
-// Places taken per company / platoon (the same count the Save button checks), so the edit form can show the open slots.
-function slotInfo(token) { var w = recOnly_(token), c = counts_(w.ss, ''); return { co: c.co, pl: c.pl, g: c.g, pcap: PLATOON_CAP, ccap: COMPANY_CAP, hq: HQ_CAP, ush: USH_EACH }; }
+// Places taken per company / platoon (the same count the Save button checks), so the edit form can show the open slots. An ACTIVE / hard-copy-confirmed cadet is placed by the hard copy priority: only ACTIVE and hard-copy cadets hold a place (VIE, Dec 13).
+function slotInfo(token, sn) { var w = recOnly_(token), p = sn ? person_(w.ss, String(sn).toUpperCase()) : null, hc = !!(p && p._row && (p.STATUS === 'ACTIVE' || p['HARD COPY'] === 'SUBMITTED')), c = counts_(w.ss, '', hc ? 'hc' : false); return { hc: hc, co: c.co, pl: c.pl, g: c.g, pcap: PLATOON_CAP, ccap: COMPANY_CAP, hq: HQ_CAP, ush: USH_EACH }; }
 function adminSaveCadet(token, sn, f, status) {
   var w = recOnly_(token), p = person_(w.ss, String(sn).toUpperCase()); if (!p._row || p.ROLE !== 'CADET') return { ok: false, msg: 'Cadet not found.' };
   f = f || {};
@@ -3026,7 +3026,7 @@ function adminSaveCadet(token, sn, f, status) {
   if (status === 'ACTIVE' && p['DROP TYPE']) return { ok: false, msg: 'This cadet is marked ' + p['DROP TYPE'] + '. Reinstate first.' };
   var b = String(f.BATTALION || p.BATTALION), co = String(f.COMPANY || p.COMPANY), pl = String(f.PLATOON || p.PLATOON);
   if (!UNITS[b] || UNITS[b].indexOf(co) < 0) return { ok: false, msg: 'That company is not in that battalion.' }; if (plt_(co).indexOf(pl) < 0) return { ok: false, msg: 'That platoon does not exist in ' + co + ' Company.' };
-  if ((b !== p.BATTALION || co !== p.COMPANY || pl !== p.PLATOON) && !p['DROP TYPE'] && full_(counts_(w.ss, String(p['STUDENT NUMBER']).toUpperCase()), b, co, pl, String(p.GENDER || '').toUpperCase())) return { ok: false, msg: co + ' Company ' + pl + ' Platoon is already full (' + (co === 'HQ' ? (HQ_CAP[pl] || '') : PLATOON_CAP) + ' cadets). Choose another platoon.' }; // a unit change from here may not push a platoon over its limit
+  if ((b !== p.BATTALION || co !== p.COMPANY || pl !== p.PLATOON) && !p['DROP TYPE'] && full_(counts_(w.ss, String(p['STUDENT NUMBER']).toUpperCase(), (p.STATUS === 'ACTIVE' || p['HARD COPY'] === 'SUBMITTED') ? 'hc' : false), b, co, pl, String(p.GENDER || '').toUpperCase())) return { ok: false, msg: co + ' Company ' + pl + ' Platoon is already full (' + (co === 'HQ' ? (HQ_CAP[pl] || '') : PLATOON_CAP) + ' cadets). Choose another platoon.' }; // a unit change from here may not push a platoon over its limit
   var a = w.ss.getSheetByName('AER'), ch = [];
   REC_FIELDS.forEach(function (h) { if (f[h] == null) return; var v = String(f[h]).trim().slice(0, 120); if (h === 'CONTACT NR' || h === 'BENEFICIARY CONTACT') { var mv = mob_(v); if (v && !mv) return; v = mv; } if (h === 'COURSE') v = course_(v); if (v !== String(p[h])) { setv_(a, p._row, AH, h, v); ch.push(h); } });
   if (f.DOB != null && String(f.DOB).trim() !== '') { var nd = dobNorm_(f.DOB); if (!/^\d{4}-\d{2}-\d{2}$/.test(nd) || nd < '1950-01-01' || nd > today_()) return { ok: false, msg: 'Please enter a valid date of birth.' }; if (nd !== dobNorm_(p.DOB)) { setDob_(a, p._row, nd); ch.push('DOB'); } }
