@@ -1,0 +1,162 @@
+// SVCC ROTC Portal server (Supabase Edge Function "api").
+// The web page and the camera scanner page send {fn, args} here, the same way they called Apps Script before.
+import postgres from 'npm:postgres@3.4.5';
+import nodemailer from 'npm:nodemailer@6.9.16';
+import { Runner } from './runtime.js';
+import { enc, dec } from './gas.js';
+import { create, FNS } from './app.js';
+
+const E = (k: string, d = '') => Deno.env.get(k) || d;
+const SUPABASE_URL = E('SUPABASE_URL');
+const SERVICE_KEY = E('SUPABASE_SERVICE_ROLE_KEY') || E('SB_SERVICE_KEY');
+const env: Record<string, any> = {
+  PAGES_URL: E('PAGES_URL'),
+  API_URL: E('API_URL') || (SUPABASE_URL ? SUPABASE_URL + '/functions/v1/api' : ''),
+  OWNER_EMAIL: E('OWNER_EMAIL') || E('GMAIL_USER'),
+  TZ: 'Asia/Manila',
+  MAIL_QUOTA: Number(E('MAIL_QUOTA', '450')),
+  MAIL_OK: !!(E('GMAIL_USER') && E('GMAIL_APP_PASSWORD')),
+  BOOK_NAME: E('BOOK_NAME', 'SVCCROTCU Portal')
+};
+const SETUP_KEY = E('SETUP_KEY');
+const CRON_KEY = E('CRON_KEY');
+
+const sql = postgres(E('SUPABASE_DB_URL'), { prepare: false, max: 4, idle_timeout: 20, connect_timeout: 15 });
+
+// ---------- Storage (uploaded files and backups) ----------
+const BUCKET = 'portal-files';
+const sHead = () => ({ Authorization: 'Bearer ' + SERVICE_KEY, apikey: SERVICE_KEY });
+const storage = {
+  async put(path: string, bytes: Uint8Array, mime: string) {
+    const r = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, { method: 'POST', headers: { ...sHead(), 'Content-Type': mime || 'application/octet-stream', 'x-upsert': 'true' }, body: bytes });
+    if (!r.ok) throw new Error('The file could not be saved (' + r.status + ').');
+  },
+  async get(path: string) {
+    const r = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, { headers: sHead() });
+    if (!r.ok) throw new Error('not found');
+    return new Uint8Array(await r.arrayBuffer());
+  },
+  async del(path: string) { await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers: { ...sHead(), 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [path] }) }); }
+};
+
+// ---------- Email (Gmail with an App Password) ----------
+let tx: any = null;
+async function mailer(m: any) {
+  if (!env.MAIL_OK) return;
+  if (!tx) tx = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: E('GMAIL_USER'), pass: E('GMAIL_APP_PASSWORD') } });
+  const att: any[] = [];
+  for (const b of [].concat(m.attachments || [])) if (b) att.push({ filename: b.getName ? b.getName() || 'file' : 'file', content: b.bytes, contentType: b.type });
+  for (const [cid, b] of Object.entries(m.inlineImages || {})) if (b) att.push({ filename: cid, content: (b as any).bytes, contentType: (b as any).type, cid });
+  await tx.sendMail({
+    from: { name: m.name || env.BOOK_NAME, address: E('GMAIL_USER') }, to: m.to, cc: m.cc, bcc: m.bcc, replyTo: m.replyTo,
+    subject: m.subject || '', text: m.body || undefined, html: m.htmlBody || undefined, attachments: att
+  });
+}
+
+const runner = new Runner(sql, env, create, storage, mailer);
+
+// functions the page may NOT call (editor, trigger and menu functions)
+const API_NO = new Set(['doGet', 'doPost', 'onEdit', 'onOpen', 'onSheetChange', 'onSheetEdit', 'setup', 'dailyBackup', 'backupNowMenu', 'approveFromMenu', 'autoAssignNow', 'cleanAER', 'movePersonnelNow', 'priorityResume', 'rebalanceUnits', 'recheckRegistrar', 'releaseNotEnrolledNow', 'resetCodes', 'runNoticesTrigger', 'sendNoticesNow', 'slotsNow', 'speedTest', 'syncAdminsNow', 'updateGrades', 'printAccess', 'setTermEnds', 'getTermEnds', 'tdBatchDate', 'tdBatchGet', 'adminDropCadet', 'makeupAbsent', 'makeupCreate', 'makeupDecide', 'myChain', 'voiceCats', 'listInquiries', 'closeInquiry', 'deleteInquiry', 'forwardInquiry', 'replyInquiry']);
+const PUBLIC = new Set(FNS.filter((n: string) => !/_$/.test(n) && !API_NO.has(n)));
+
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey, x-client-info' };
+const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+const msg = (e: any) => String((e && e.message) || e).replace(/^.*Error:\s*/, '');
+
+async function call(fn: string, args: unknown[]) {
+  const out = await runner.run((inst: any) => inst.fns[fn].apply(null, args));
+  if (out.error) return { e: msg(out.error) };
+  return { v: out.result === undefined ? null : out.result };
+}
+
+// Admin Officer (or the setup key) only: import / export whole tabs
+async function adminOk(b: any) {
+  if (SETUP_KEY && b.key && b.key === SETUP_KEY) return true;
+  if (!b.token) return false;
+  const out = await runner.run((inst: any) => { const w = inst.fns.who_(b.token); return inst.fns.adminOff_ ? inst.fns.adminOff_(w.u) : !!w.u.admin; });
+  return !out.error && out.result === true;
+}
+async function admin(b: any) {
+  if (!(await adminOk(b))) return { e: 'Only the Admin Officer can do this.' };
+  if (b.admin === 'list') { const r = await sql`select name, nrows from gs_sheet order by pos, sid`; return { v: r.map((x: any) => ({ name: x.name, rows: x.nrows })) }; }
+  if (b.admin === 'export') {
+    const [s] = await sql`select sid from gs_sheet where name = ${b.sheet}`; if (!s) return { e: 'No tab named ' + b.sheet };
+    const rows = await sql`select r, v from gs_rows where sid = ${s.sid} order by r`; const a: any[] = []; for (const x of rows) a[x.r] = x.v; for (let i = 0; i < a.length; i++) if (!a[i]) a[i] = [];
+    return { v: a };
+  }
+  if (b.admin === 'import') { // replaces one whole tab with the uploaded rows
+    const name = String(b.sheet || '').trim(); const rows: any[][] = Array.isArray(b.rows) ? b.rows : [];
+    if (!name) return { e: 'No tab name.' };
+    await sql.begin(async (t: any) => {
+      await t`select pg_advisory_xact_lock(7701)`;
+      const [{ seq }] = await t`select nextval('gs_seq') as seq`;
+      let [s] = await t`select sid, epoch from gs_sheet where name = ${name}`;
+      if (!s) [s] = await t`insert into gs_sheet (name, pos, epoch, seq, nrows) values (${name}, coalesce((select max(pos) + 1 from gs_sheet), 0), 0, ${seq}, 0) returning sid, epoch`;
+      if (!b.append) await t`delete from gs_rows where sid = ${s.sid}`;
+      const start = b.append ? Number(b.start || 0) : 0;
+      const all = rows.map((v, i) => ({ sid: s.sid, r: start + i, v: t.json((v || []).map((x: any) => enc(dec(x)))), seq })).filter((x) => x.v);
+      for (let i = 0; i < all.length; i += 5000) await t`insert into gs_rows ${t(all.slice(i, i + 5000), 'sid', 'r', 'v', 'seq')}`;
+      const [{ n }] = await t`select coalesce(max(r) + 1, 0) as n from gs_rows where sid = ${s.sid}`;
+      await t`update gs_sheet set epoch = epoch + 1, seq = ${seq}, nrows = ${n}${b.meta ? t`, meta = ${t.json(b.meta)}` : t``} where sid = ${s.sid}`;
+    });
+    return { v: { ok: true } };
+  }
+  if (b.admin === 'delete') { await sql`delete from gs_sheet where name = ${b.sheet}`; return { v: { ok: true } }; }
+  if (b.admin === 'setup') return call('setup', []);
+  return { e: 'Unknown admin action.' };
+}
+
+// scheduled jobs (called every 15 minutes by GitHub Actions)
+async function cron() {
+  const due: string[] = [];
+  await sql.begin(async (t: any) => {
+    await t`select pg_advisory_xact_lock(7701)`;
+    const [p] = await t`select v from gs_kv where scope = 'P' and k = '__TRIGGERS'`;
+    let list: any[] = []; try { list = JSON.parse((p && p.v) || '[]'); } catch (_) { list = []; }
+    const now = Date.now(); let changed = false;
+    const keep = [];
+    for (const x of list) {
+      if (x.hour !== undefined && !x.at) { x.at = nextHour(x.hour); changed = true; }
+      if ((x.at || 0) <= now) {
+        due.push(x.h); changed = true;
+        if (x.every) { if (x.hour !== undefined) x.at = nextHour(x.hour); else { while (x.at <= now) x.at += x.every; } keep.push(x); }
+      } else keep.push(x);
+    }
+    if (changed) await t`insert into gs_kv (scope, k, v) values ('P', '__TRIGGERS', ${JSON.stringify(keep)}) on conflict (scope, k) do update set v = excluded.v`;
+    await t`delete from gs_kv where scope = 'C' and exp < now()`;
+  });
+  const res: Record<string, string> = {};
+  for (const h of [...new Set(due)]) { if (!FNS.includes(h)) continue; const r = await call(h, [{}]); res[h] = r.e ? 'error: ' + r.e : 'ok'; }
+  return { v: res };
+}
+function nextHour(h: number) { // next time it is h:00 in Manila
+  const now = Date.now(), m = new Date(now + 8 * 3600000); let t = Date.UTC(m.getUTCFullYear(), m.getUTCMonth(), m.getUTCDate(), h) - 8 * 3600000; if (t <= now) t += 86400000; return t;
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  try {
+    const url = new URL(req.url);
+    if (req.method === 'GET') {
+      const q = Object.fromEntries(url.searchParams);
+      if (q.cal || q.px) {
+        const out = await runner.run((inst: any) => inst.fns.doGet({ parameter: q, parameters: {}, queryString: url.search.slice(1) }));
+        if (out.error) return new Response(msg(out.error), { status: 500, headers: CORS });
+        const o = out.result || {};
+        return new Response(o.content ?? '', { headers: { ...CORS, 'Content-Type': o.mime || 'text/plain' } });
+      }
+      if (q.ping) { await sql`select 1`; return json({ ok: true }); }
+      if (env.PAGES_URL) return Response.redirect(env.PAGES_URL + (q.reset ? '?reset=' + encodeURIComponent(q.reset) : ''), 302);
+      return json({ ok: true, portal: 'SVCC ROTC Portal API' });
+    }
+    const b = JSON.parse(await req.text() || '{}');
+    if (b.cron !== undefined) return json(CRON_KEY && b.cron === CRON_KEY ? await cron() : { e: 'Not allowed.' });
+    if (b.admin) return json(await admin(b));
+    const fn = String(b.fn || ''), args = Array.isArray(b.args) ? b.args : [];
+    if (!PUBLIC.has(fn)) return json({ e: 'Not allowed.' });
+    return json(await call(fn, args));
+  } catch (e) {
+    console.error(e);
+    return json({ e: msg(e) });
+  }
+});
