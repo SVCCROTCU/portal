@@ -59,5 +59,9 @@ if pv:
         cl = next((x[AA["CLASS"]] for x in acc[1:] if str(x[AA["USERNAME"]]).upper() == sn), "")
         g = lambda n: (r[H[n]] if len(r) > H[n] else "")
         print("  role=%s class=%s approved=%s batt=%r company=%r platoon=%r unit2=%r position=%r" % (g("ROLE"), cl, a[1], g("BATTALION"), g("COMPANY"), g("PLATOON"), g("UNIT 2"), pos_(g("POSITION"))))
+if "photos" in open("tools/inspect.txt").read():
+    for _ in range(20):
+        r = post({"admin": "photosToFiles", "key": k, "max": 100}); print("photos:", r)
+        if "e" in r or not r.get("v", {}).get("left"): break
 if "setup" in open("tools/inspect.txt").read():
     r = post({"admin": "setup", "key": k}); print("\nsetup:", "ok" if "v" in r else "error: " + str(r.get("e"))[:200])

@@ -121,6 +121,7 @@ async function admin(b: any) {
   }
   if (b.admin === 'delete') { await sql`delete from gs_sheet where name = ${b.sheet}`; return { v: { ok: true } }; }
   if (b.admin === 'setup') return call('setup', []);
+  if (b.admin === 'photosToFiles') { const out = await runner.run((inst: any) => inst.fns.photosToFiles_(Number(b.max) || 120)); return out.error ? { e: msg(out.error) } : { v: out.result }; }
   // Old log rows go to Google Drive as Excel (tools/ArchiveLogsToDrive.gs in the old Apps Script asks for them, saves the file, then says done)
   if (b.admin === 'logArchive' || b.admin === 'logArchiveDone') {
     const LOGS = ['Activity Log', 'Scan Log', 'Email Log', 'Error Log'], name = String(b.sheet || ''), before = String(b.before || '');

@@ -741,29 +741,46 @@ function submitRegistration(d) {
 }
 
 // ---------- 2x2 profile photo (stored as a small JPEG in the hidden Photos tab) ----------
+// Profile photos are files (folder "Profile Photos"); the small 'Photo Files' tab says which file is whose (VIE, Dec 13: faster than keeping every photo inside the 'Photos' tab).
+var PHF_HEAD = ['USERNAME', 'FILE ID', 'UPDATED'];
+function phIdx_(ss) { var s = sh_(ss, 'Photo Files', PHF_HEAD), m = {}; vals_(s).forEach(function (r, i) { var k = String(r[0]).toUpperCase(); if (k) m[k] = { id: String(r[1] || ''), row: i + 2 }; }); return { s: s, m: m }; }
+function phFile_(ss, sn, data, I) {   // saves one photo as a file and points the index to it
+  var k = String(sn).toUpperCase(), m = /^data:image\/jpeg;base64,([A-Za-z0-9+\/=]+)$/.exec(String(data || '')); if (!m) return false;
+  I = I || phIdx_(ss); var id = driveSub_('Profile Photos').createFile(Utilities.newBlob(Utilities.base64Decode(m[1]), 'image/jpeg', k + '.jpg')).getId(), old = I.m[k];
+  if (old) { try { if (old.id) DriveApp.getFileById(old.id).setTrashed(true); } catch (e) {} I.s.getRange(old.row, 2, 1, 2).setValues([[id, stamp_()]]); old.id = id; }
+  else { I.s.appendRow([k, id, stamp_()]); I.m[k] = { id: id, row: I.s.getLastRow() }; }
+  return true;
+}
 function putPhoto_(ss, sn, data) {
   data = String(data || '');
   if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(data) || data.length > 49000) return false;
-  var s = sh_(ss, 'Photos', PH_HEAD), n = s.getLastRow(), row = 0;
-  if (n > 1) { var ids = s.getRange(2, 1, n - 1, 1).getValues(); for (var i = 0; i < ids.length; i++) if (String(ids[i][0]).toUpperCase() === String(sn).toUpperCase()) { row = i + 2; break; } }
-  if (!row) { s.appendRow([sn, '', '']); row = s.getLastRow(); }
-  s.getRange(row, 2, 1, 2).setValues([[data, stamp_()]]);
+  phFile_(ss, sn, data);
   try { CacheService.getScriptCache().remove('P|' + String(sn).toUpperCase()); } catch (e) {} return true;
 }
 function removePhoto(token) {
-  var w = who_(token), s = sh_(w.ss, 'Photos', PH_HEAD), n = s.getLastRow(), sn = String(w.u.sn).toUpperCase();
-  if (n > 1) { var ids = s.getRange(2, 1, n - 1, 1).getValues(); for (var i = ids.length - 1; i >= 0; i--) if (String(ids[i][0]).toUpperCase() === sn) delRow_(s, i + 2); }
+  var w = who_(token), sn = String(w.u.sn).toUpperCase(), I = phIdx_(w.ss), x = I.m[sn];
+  if (x) { try { if (x.id) DriveApp.getFileById(x.id).setTrashed(true); } catch (e) {} delRow_(I.s, x.row); }
+  if (!PropertiesService.getScriptProperties().getProperty('PHOTOS_MOVED')) { var s = sh_(w.ss, 'Photos', PH_HEAD), n = s.getLastRow(); if (n > 1) { var ids = s.getRange(2, 1, n - 1, 1).getValues(); for (var i = ids.length - 1; i >= 0; i--) if (String(ids[i][0]).toUpperCase() === sn) delRow_(s, i + 2); } }
   try { CacheService.getScriptCache().remove('P|' + sn); } catch (e) {} log_(w.ss, 'PROFILE', w.u.name, 'Profile photo removed (' + sn + ')'); return { ok: true };
 }
 function getPhoto_(ss, sn) {
   var key = 'P|' + String(sn).toUpperCase(), cache = CacheService.getScriptCache(), hit = null; try { hit = cache.get(key); } catch (e) {}
   if (hit != null) return hit === '-' ? '' : hit;
-  var s = ss.getSheetByName('Photos'), out = '';
-  if (s && s.getLastRow() >= 2) {
-    var ids = s.getRange(2, 1, s.getLastRow() - 1, 1).getValues();
-    for (var i = 0; i < ids.length; i++) if (String(ids[i][0]).toUpperCase() === String(sn).toUpperCase()) { out = String(s.getRange(i + 2, 2).getValue() || ''); break; }
+  var out = '', x = phIdx_(ss).m[String(sn).toUpperCase()];
+  if (x && x.id) { try { out = 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(x.id).getBlob().getBytes()); } catch (e) { out = ''; } }
+  else if (!PropertiesService.getScriptProperties().getProperty('PHOTOS_MOVED')) {   // not moved yet: the old 'Photos' tab
+    var s = ss.getSheetByName('Photos');
+    if (s && s.getLastRow() >= 2) { var ids = s.getRange(2, 1, s.getLastRow() - 1, 1).getValues(); for (var i = 0; i < ids.length; i++) if (String(ids[i][0]).toUpperCase() === String(sn).toUpperCase()) { out = String(s.getRange(i + 2, 2).getValue() || ''); break; } }
   }
   try { cache.put(key, out || '-', 21600); } catch (e) {} return out;
+}
+// One-time move of the old 'Photos' tab to files, max photos per run. When all are moved the 'Photos' tab is emptied (header kept).
+function photosToFiles_(max) {
+  var ss = ss_(), s = sh_(ss, 'Photos', PH_HEAD), n = s.getLastRow(), I = phIdx_(ss), done = 0, left = 0; max = Number(max) || 120;
+  var v = n > 1 ? s.getRange(2, 1, n - 1, 2).getValues() : [];
+  v.forEach(function (r) { var k = String(r[0]).toUpperCase(); if (!k || !r[1] || I.m[k]) return; if (done >= max) { left++; return; } if (phFile_(ss, k, r[1], I)) done++; });
+  if (!left) { if (n > 1) delRows_(s, 2, n - 1); PropertiesService.getScriptProperties().setProperty('PHOTOS_MOVED', '1'); }
+  return { moved: done, left: left };
 }
 // Photos of the people shown in a chat thread or list (one call, only the ones asked for).
 function getPhotos(token, sns) {
@@ -4412,7 +4429,7 @@ function unitChangeMail_(ss) {
 // ---------- safety net: google.script.run returns NULL when a result holds a Date. Sheets turns "2026-11-16 10:05" into a Date, so every list that carries sheet values is cleaned here. ----------
 function jsonSafe_(x) { if (x === undefined || x === null) return x; return JSON.parse(JSON.stringify(x, function (k, v) { var raw = this[k]; return raw instanceof Date ? tsx_(raw) : v; })); }
 // Error Log tab (the Admin can read it in the sheet or in Admin > Error log): the REAL reason behind "Something went wrong", and every call slower than SLOW_MS (to find what makes the portal slow).
-var ERRN_ = 0, SLOW_MS = 3000, ERR_HEAD = ['TIMESTAMP', 'FUNCTION', 'USER', 'TYPE', 'MESSAGE', 'MS', 'DETAIL'];
+var ERRN_ = 0, SLOW_MS = 10000, ERR_HEAD = ['TIMESTAMP', 'FUNCTION', 'USER', 'TYPE', 'MESSAGE', 'MS', 'DETAIL'];
 function errLog_(fn, type, msg, ms, detail) {
   if (ERRN_ >= 3) return; ERRN_++;   // at most 3 lines per request: the log can never slow the portal down
   try { var s = sh_(ss_(), 'Error Log', ERR_HEAD); s.appendRow([stamp_(), fn, ACTOR_ || '', type, String(msg).slice(0, 300), ms || '', String(detail || '').slice(0, 400)]); if (s.getLastRow() > 1500) delRows_(s, 2, 500); } catch (e) {}
