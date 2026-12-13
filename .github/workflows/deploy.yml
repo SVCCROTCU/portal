@@ -53,7 +53,9 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: |
           OWNER=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')
-          PAGES_URL="https://$OWNER.github.io/${{ github.event.repository.name }}/"
+          REPO=$(echo "${GITHUB_REPOSITORY#*/}" | tr 'A-Z' 'a-z')
+          # a repo named <owner>.github.io is served at the root of the address
+          if [ "$REPO" = "$OWNER.github.io" ]; then PAGES_URL="https://$OWNER.github.io/"; else PAGES_URL="https://$OWNER.github.io/$REPO/"; fi
           CRON_KEY=$(printf '%s' "$SUPABASE_DB_PASSWORD-cron" | sha256sum | cut -c1-40)
           set -o pipefail
           supabase secrets set --yes --project-ref "$PROJECT_ID" PAGES_URL="$PAGES_URL" SETUP_KEY="$SUPABASE_DB_PASSWORD" CRON_KEY="$CRON_KEY" 2>&1 | tee -a /tmp/server.log
