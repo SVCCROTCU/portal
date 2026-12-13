@@ -41,6 +41,11 @@ def ts(x): return x if not isinstance(x, dict) else "d" + str(x.get("$d"))
 print("by fn/type (last 400):", dict(collections.Counter("%s/%s" % (r[1] if len(r) > 1 else "", r[3] if len(r) > 3 else "") for r in e[-400:])))
 for r in [r for r in e[1:] if len(r) > 3 and r[3] != "SLOW"][-40:]:
     print(ts(r[0]), "|", r[1], "|", r[3], "|", mask(r[4] if len(r) > 4 else ""), "|", mask(r[6] if len(r) > 6 else "")[:200])
+VOC = set("CORPS COMMANDER EXECUTIVE OFFICER EXO XO CXO CC CMO CIVIL MILITARY CIVIL-MILITARY OPERATIONS OPS NCO ADMIN ADMINISTRATIVE TACTICAL TRAINING STAFF INSTRUCTOR CHIEF ASSISTANT DEPUTY PERSONNEL INTELLIGENCE LOGISTICS EDUCATION DOCTRINE & AND OF FOR THE PLATOON COMPANY BATTALION LEADER SERGEANT SGT SERGEANT-MAJOR ADJUTANT INFORMATION PUBLIC AFFAIRS PIO PROVOST MARSHAL HEAD COMMANDANT S1 S2 S3 S4 S5 S6 S7 S-1 S-2 S-3 S-4 S-5 S-6 S-7 G1 G7 / ( ) - ,".split())
+def pos_(s):
+    import re as _r
+    t = _r.findall(r"[A-Za-z0-9&\-]+|[/(),]", str(s).upper())
+    return " ".join(x if x in VOC else "*" for x in t)
 print("\n== Positions (PERSONNEL, by role) ==")
 pv = post({"admin": "export", "key": k, "sheet": "PERSONNEL"}).get("v", [])
 if pv:
@@ -51,6 +56,6 @@ if pv:
     for r in pv[1:]:
         sn = str(r[H["STUDENT NUMBER"]]).upper() if len(r) > H["STUDENT NUMBER"] else ""
         a = ar.get(sn, ("NO ACCOUNT", ""))
-        print("  role=%s acct=%s approved=%s position=%r" % (r[H["ROLE"]] if len(r) > H["ROLE"] else "", a[0], a[1], mask(r[H["POSITION"]]) if len(r) > H["POSITION"] else ""))
+        print("  role=%s acct=%s approved=%s position=%r" % (r[H["ROLE"]] if len(r) > H["ROLE"] else "", a[0], a[1], pos_(r[H["POSITION"]]) if len(r) > H["POSITION"] else ""))
 if "setup" in open("tools/inspect.txt").read():
     r = post({"admin": "setup", "key": k}); print("\nsetup:", "ok" if "v" in r else "error: " + str(r.get("e"))[:200])
