@@ -11,7 +11,7 @@ const SUPABASE_URL = E('SUPABASE_URL');
 const SERVICE_KEY = E('SUPABASE_SERVICE_ROLE_KEY') || E('SB_SERVICE_KEY');
 const env: Record<string, any> = {
   PAGES_URL: E('PAGES_URL'),
-  API_URL: E('API_URL') || (SUPABASE_URL ? SUPABASE_URL + '/functions/v1/api' : ''),
+  API_URL: E('API_URL') || (SUPABASE_URL ? SUPABASE_URL + '/functions/v1/api?forceFunctionRegion=' + E('FN_REGION', 'ap-southeast-1') : ''), // the server runs next to the database (Singapore)
   OWNER_EMAIL: E('OWNER_EMAIL') || E('GMAIL_USER'),
   TZ: 'Asia/Manila',
   MAIL_QUOTA: Number(E('MAIL_QUOTA', '450')),

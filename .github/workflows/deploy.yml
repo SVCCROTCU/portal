@@ -67,7 +67,7 @@ jobs:
         run: |
           mkdir -p _site
           cp -r web/* _site/
-          sed -i "s#__API_URL__#https://$PROJECT_ID.supabase.co/functions/v1/api#g" _site/index.html _site/data.html
+          sed -i "s#__API_URL__#https://$PROJECT_ID.supabase.co/functions/v1/api?forceFunctionRegion=ap-southeast-1#g" _site/index.html _site/data.html
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v5
@@ -84,7 +84,7 @@ jobs:
           sleep 5
           curl -s -m 60 "https://$PROJECT_ID.supabase.co/functions/v1/api?ping=1" -o ping.txt || true
           U="https://$PROJECT_ID.supabase.co/functions/v1/api"
-          for i in 1 2; do curl -s -m 120 -w ' [http %{http_code}, %{time_total}s]' -X POST -H 'Content-Type: text/plain' -d '{"fn":"login","args":["NOBODY","x"]}' "$U" >> login.txt || true; echo >> login.txt; done
+          for i in 1 2; do curl -s -m 120 -w ' [http %{http_code}, %{time_total}s]' -X POST -H 'Content-Type: text/plain' -d '{"fn":"login","args":["NOBODY","x"]}' "$U?forceFunctionRegion=ap-southeast-1" >> login.txt || true; echo >> login.txt; done
           curl -s -m 120 -w ' [http %{http_code}, %{time_total}s]' -X POST -H 'Content-Type: text/plain' -d "{\"admin\":\"list\",\"key\":\"$SUPABASE_DB_PASSWORD\"}" "$U" | head -c 400 >> login.txt || true
           echo "ping: $(head -c 300 ping.txt)"; echo "login: $(head -c 300 login.txt)"
 
