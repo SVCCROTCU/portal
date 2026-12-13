@@ -11,26 +11,18 @@ var SUPA_KEY = 'PASTE_THE_DATABASE_PASSWORD_HERE';                 // the Supaba
 function exportToSupabase() {
   var P = PropertiesService.getScriptProperties(), done = JSON.parse(P.getProperty('SUPA_DONE') || '{}'), t0 = Date.now();
   var books = [SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActive()];
-  P.getKeys().forEach(function (k) { if (/^AUX_/.test(k) && k !== 'AUX_SS') { try { books.push(SpreadsheetApp.openById(P.getProperty(k))); } catch (e) { Logger.log('Cannot open ' + k); } } });
   // 1) every tab of the main Sheet and of the other Sheets
   for (var b = 0; b < books.length; b++) {
     var sheets = books[b].getSheets();
     for (var i = 0; i < sheets.length; i++) {
       var sh = sheets[i], name = sh.getName(), key = 'S|' + b + '|' + name; if (done[key]) continue;
       if (Date.now() - t0 > 300000) { P.setProperty('SUPA_DONE', JSON.stringify(done)); Logger.log('Time is almost up. Click Run again to continue.'); return; }
-      var nr = sh.getLastRow(), nc = sh.getLastColumn(), v = nr && nc ? sh.getRange(1, 1, nr, nc).getValues() : [];
-      v = v.map(function (r) { return r.map(function (x) { return x instanceof Date ? { $d: x.getTime() } : x; }); });
-      var meta = { frozen: sh.getFrozenRows(), hidden: sh.isSheetHidden(), maxCols: sh.getMaxColumns() };
-      // sent in parts of about 3 MB (photos are big)
-      var s = 0, first = true;
-      do {
-        var e = s, size = 0; while (e < v.length && (e === s || size < 3000000)) { size += JSON.stringify(v[e]).length; e++; }
-        supa_({ admin: 'import', key: SUPA_KEY, sheet: name, rows: v.slice(s, e), append: !first, start: s, meta: first ? meta : undefined });
-        first = false; s = e;
-      } while (s < v.length);
-      done[key] = 1; P.setProperty('SUPA_DONE', JSON.stringify(done)); Logger.log('Tab copied: ' + name + ' (' + v.length + ' rows)');
+      var cnt = supaTab_(sh, name);
+      done[key] = 1; P.setProperty('SUPA_DONE', JSON.stringify(done)); Logger.log('Tab copied: ' + name + ' (' + cnt + ' rows)');
     }
   }
+  // 1b) the tabs kept in the OTHER Google Sheets (Tasks, Evaluations, Announcements, logs...): copied from where the old portal really reads them
+  if (!done.OTHER) { exportOtherSheets(); done.OTHER = 1; P.setProperty('SUPA_DONE', JSON.stringify(done)); }
   // 2) settings
   if (!done.PROPS) { var pr = P.getProperties(); delete pr.SUPA_DONE; supa_({ admin: 'props', key: SUPA_KEY, props: pr }); done.PROPS = 1; P.setProperty('SUPA_DONE', JSON.stringify(done)); Logger.log('Settings copied'); }
   // 3) files in the Drive folder "SVCCROTCU Portal" (task files, signatures; not the old backups)
@@ -57,6 +49,34 @@ function exportToSupabase() {
   supa_({ admin: 'setup', key: SUPA_KEY });
   P.deleteProperty('SUPA_DONE');
   Logger.log('DONE. All data is now in the new portal.');
+}
+// Copies ONLY the tabs that the old portal keeps in other Google Sheets (Settings > other Google Sheets).
+// Run this alone if Tasks, Evaluations, Announcements, Weekday Reports, Lectures or the logs are missing in the new portal.
+function exportOtherSheets() {
+  var P = PropertiesService.getScriptProperties(), main = SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActive(), n = 0;
+  var legacy = P.getProperty('AUX_SS'), legacyBook = null; if (legacy) { try { legacyBook = SpreadsheetApp.openById(legacy); } catch (e) { Logger.log('Cannot open the old second Sheet (AUX_SS).'); } }
+  Object.keys(AUX_OF_).forEach(function (name) {
+    var g = AUX_OF_[name], id = P.getProperty('AUX_' + g), book = null;
+    if (id) { try { book = SpreadsheetApp.openById(id); } catch (e) { Logger.log('Cannot open the other Sheet for ' + name + ' (' + id + '): ' + e.message); } }
+    if (!book && legacyBook && (g === 'LOGS' || g === 'MSG')) book = legacyBook;
+    if (!book) { Logger.log(name + ': kept in the main Sheet (already copied).'); return; }
+    var sh = book.getSheetByName(name); if (!sh) { Logger.log(name + ': no such tab in ' + book.getName()); return; }
+    var cnt = supaTab_(sh, name); n++; Logger.log('Tab copied from "' + book.getName() + '": ' + name + ' (' + cnt + ' rows)');
+  });
+  Logger.log('DONE. ' + n + ' tab(s) copied from the other Google Sheets.');
+}
+function supaTab_(sh, name) {
+  var nr = sh.getLastRow(), nc = sh.getLastColumn(), v = nr && nc ? sh.getRange(1, 1, nr, nc).getValues() : [];
+  v = v.map(function (r) { return r.map(function (x) { return x instanceof Date ? { $d: x.getTime() } : x; }); });
+  var meta = { frozen: sh.getFrozenRows(), hidden: sh.isSheetHidden(), maxCols: sh.getMaxColumns() };
+  // sent in parts of about 3 MB (photos are big)
+  var s = 0, first = true;
+  do {
+    var e = s, size = 0; while (e < v.length && (e === s || size < 3000000)) { size += JSON.stringify(v[e]).length; e++; }
+    supa_({ admin: 'import', key: SUPA_KEY, sheet: name, rows: v.slice(s, e), append: !first, start: s, meta: first ? meta : undefined });
+    first = false; s = e;
+  } while (s < v.length);
+  return v.length;
 }
 // Run this first if you want to copy everything again from the start.
 function exportToSupabaseRestart() { PropertiesService.getScriptProperties().deleteProperty('SUPA_DONE'); Logger.log('Ready. Now run exportToSupabase.'); }
