@@ -43,8 +43,8 @@ jobs:
         id: db
         run: |
           set -o pipefail
-          supabase link --project-ref "$PROJECT_ID" --password "$SUPABASE_DB_PASSWORD" 2>&1 | tee -a /tmp/db.log
-          supabase db push --linked --include-all --password "$SUPABASE_DB_PASSWORD" 2>&1 | tee -a /tmp/db.log
+          supabase link --project-ref "$PROJECT_ID" 2>&1 | tee -a /tmp/db.log
+          supabase db push --linked --include-all --yes --password "$SUPABASE_DB_PASSWORD" 2>&1 | tee -a /tmp/db.log
 
       - name: Server
         id: server
