@@ -70,11 +70,24 @@ function mailUnpack(js: string) {
 async function mailKeep(m: any, err: string) {
   try { await sql`insert into gs_kv (scope, k, v) values ('MQ', ${Date.now() + '-' + crypto.randomUUID().slice(0, 8)}, ${mailPack(m)})`; } catch (e: any) { console.error('mail keep failed', e && e.message, err); }
 }
+// Gmail blocks bursts as "suspicious": emails go out one at a time, a few seconds apart. When more than a few are waiting,
+// the rest are kept and sent by the 15-minute job (up to 30 each run), so a big batch (squads, notices) is spread out.
+let mChain: Promise<unknown> = Promise.resolve(), mPending = 0, mLast = 0;
+const MAIL_GAP = 4000, MAIL_NOW = 4;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function mailer(m: any, retry = false) {
-  try { await mailer0(m); await mailNote(true); } catch (e: any) { await mailNote(false, e && e.message); if (!retry) await mailKeep(m, String(e && e.message)); throw e; }
+  if (!retry && mPending >= MAIL_NOW) { await mailKeep(m, 'spread out'); return; }
+  mPending++;
+  const job = mChain.then(async () => {
+    const w = MAIL_GAP - (Date.now() - mLast); if (w > 0) await sleep(w);
+    try { await mailer0(m); mLast = Date.now(); await mailNote(true); }
+    catch (e: any) { mLast = Date.now(); await mailNote(false, e && e.message); if (!retry) await mailKeep(m, String(e && e.message)); throw e; }
+  });
+  mChain = job.catch(() => {});
+  try { await job; } finally { mPending--; }
 }
 async function mailRetry() { // oldest first; stops at the first failure (Gmail still refusing)
-  const rows = await sql`select k, v from gs_kv where scope = 'MQ' order by k limit 60`; let sent = 0;
+  const rows = await sql`select k, v from gs_kv where scope = 'MQ' order by k limit 25`; let sent = 0;
   for (const r of rows) {
     try { await mailer(mailUnpack(r.v), true); } catch (_) { break; }
     await sql`delete from gs_kv where scope = 'MQ' and k = ${r.k}`; sent++;
