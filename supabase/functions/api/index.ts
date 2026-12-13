@@ -26,7 +26,8 @@ const sql = postgres(E('SUPABASE_DB_URL'), { prepare: false, max: 4, idle_timeou
 // ---------- Storage (uploaded files and backups) ----------
 const BUCKET = 'portal-files';
 const sHead = () => ({ Authorization: 'Bearer ' + SERVICE_KEY, apikey: SERVICE_KEY });
-const storage = {
+const MEM = new Map<string, Uint8Array>(); // only when running on a test machine without Supabase Storage
+const storage = SUPABASE_URL ? {
   async put(path: string, bytes: Uint8Array, mime: string) {
     const r = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, { method: 'POST', headers: { ...sHead(), 'Content-Type': mime || 'application/octet-stream', 'x-upsert': 'true' }, body: bytes });
     if (!r.ok) throw new Error('The file could not be saved (' + r.status + ').');
@@ -37,6 +38,8 @@ const storage = {
     return new Uint8Array(await r.arrayBuffer());
   },
   async del(path: string) { await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers: { ...sHead(), 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [path] }) }); }
+} : {
+  async put(p: string, b: Uint8Array) { MEM.set(p, b); }, async get(p: string) { const b = MEM.get(p); if (!b) throw new Error('not found'); return b; }, async del(p: string) { MEM.delete(p); }
 };
 
 // ---------- Email (Gmail with an App Password) ----------

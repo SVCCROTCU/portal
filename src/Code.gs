@@ -33,7 +33,7 @@ var AH = ['NR', 'LN', 'GN', 'MN', 'MI', 'STUDENT NUMBER', 'NAME', 'COURSE', 'GEN
 var DROP_TYPES = ['DROPPED', 'NOT RETURNING']; // DROPPED = enrolled but stopped (personal reasons...). NOT RETURNING = from the old list but did not enrol / register. Both stop attendance and free the platoon slot.
 var PH_HEAD = ['USERNAME', 'PHOTO', 'UPDATED'];
 var ADM_HEAD = ['USERNAME', 'NAME', 'EMAIL', 'POSITION', 'PASSWORD (type it here; it is hashed and erased)', 'STATUS', 'RANK'];
-var ANN_HEAD = ['ID', 'TIMESTAMP', 'TYPE', 'BATTALION', 'COMPANY', 'PLATOON', 'TITLE', 'BODY', 'BY', 'BY ROLE', 'STATUS', 'REVIEWED BY', 'REVIEWED ON']; // TYPE: OFFICIAL / UNIT. STATUS: PUBLISHED / PENDING / REJECTED / REMOVED
+var ANN_HEAD = ['ID', 'TIMESTAMP', 'TYPE', 'BATTALION', 'COMPANY', 'PLATOON', 'TITLE', 'BODY', 'BY', 'BY ROLE', 'STATUS', 'REVIEWED BY', 'REVIEWED ON', 'IMAGE']; // TYPE: OFFICIAL / UNIT. STATUS: PUBLISHED / PENDING / REJECTED / REMOVED
 var VOICE_HEAD = ['ID', 'TIMESTAMP', 'STUDENT NUMBER', 'NAME', 'BATTALION', 'COMPANY', 'PLATOON', 'TYPE', 'TO', 'TEXT', 'STATUS', 'REVIEWED BY', 'REVIEWED ON', 'ANONYMOUS', 'CATEGORY']; // TYPE: SHOUT-OUT / SUGGESTION / COMPLAINT (with a CATEGORY). STATUS: PENDING / APPROVED / REJECTED
 var INQ_HEAD = ['ID', 'TIMESTAMP', 'STUDENT NUMBER', 'NAME', 'BATTALION', 'COMPANY', 'PLATOON', 'CATEGORY', 'SUBJECT', 'STATUS', 'ASSIGNED TO', 'LAST UPDATE', 'ENDORSED BY', 'ENDORSED ROLE', 'ENDORSED ON', 'FROM ROLE']; // STATUS: OPEN / ANSWERED / FORWARDED / CLOSED
 var TASK_HEAD = ['ID', 'CREATED', 'ASSIGNED BY', 'ASSIGNED BY SN', 'OFFICER SN', 'OFFICER NAME', 'COMPANY', 'TITLE', 'DETAILS', 'DATE ASSIGNED', 'DUE DATE', 'STATUS', 'PROGRESS', 'ACCOMPLISHMENT', 'SUBMITTED ON', 'VERIFIED BY', 'VERIFIED ON', 'REMARKS', 'PARENT ID', 'ENTERED BY', 'TEAM ID', 'TEAM ROLE', 'ACKNOWLEDGED ON']; // ENTERED BY: filled when the Cadet Officer typed the task himself / herself. STATUS: ASSIGNED / IN PROGRESS / SUBMITTED / VERIFIED / RETURNED
@@ -1382,7 +1382,7 @@ function scope_(w, sc, help) {
 function staffInit(token) {
   var w = need_(token), u = w.u, codes = vals_(w.ss.getSheetByName('CODES')).filter(function (r) { return r[0]; }).map(function (r) { return { code: r[0], type: r[1], cls: r[2], offense: r[3], entry: r[6], pts: Number(r[5]) }; });
   var exec = ''; try { exec = ScriptApp.getService().getUrl(); } catch (x) {}
-  return { monitor: monitorOk_(u), lead: corpsLead_(u), inCharge: inCharge_(w.ss), scanner: SCANNER_URL, exec: exec, photo: getPhoto_(w.ss, u.sn), desig: u.POSITION || '', name: u.name, adminTac: adminTac_(u), adminOff: adminOff_(u), role: u.role, cls: u.cls, pos: u.pos, approved: u.approved, approver: u.approver, full: u.full, staff: u.staff, inqResp: !!(u.admin || inqResponder_(u) || u.role === 'STAFF'), qr: QRURL, bc: isBnCo_(u), specials: (function () { try { return specEvents(token); } catch (e) { return []; } })(), crit: EVAL_CRIT, rub: EVAL_RUB, sn: u.sn, unit: { batt: u.BATTALION, company: u.COMPANY }, own: ownUnits_(u).map(function (x) { return { batt: x[0], company: x[1] }; }), units: UNITS, platoons: allPlt_(), platoonsOf: (function () { var o = {}; for (var b in UNITS) UNITS[b].forEach(function (co) { o[co] = plt_(co); }); return o; })(), codes: codes, tds: tds_(w.ss), today: today_(), todayTd: tdTodayAny_(w.ss), late: LATE_AFTER, terms: TERMS };
+  return { monitor: monitorOk_(u), lead: corpsLead_(u), inCharge: inCharge_(w.ss), scanner: SCANNER_URL, exec: exec, photo: getPhoto_(w.ss, u.sn), desig: u.POSITION || '', name: u.name, adminTac: adminTac_(u), adminOff: adminOff_(u), role: u.role, cls: u.cls, pos: u.pos, approved: u.approved, approver: u.approver, full: u.full, staff: u.staff, inqResp: !!(u.admin || inqResponder_(u) || u.role === 'STAFF'), cmo: cmo_(u), qr: QRURL, bc: isBnCo_(u), specials: (function () { try { return specEvents(token); } catch (e) { return []; } })(), crit: EVAL_CRIT, rub: EVAL_RUB, sn: u.sn, unit: { batt: u.BATTALION, company: u.COMPANY }, own: ownUnits_(u).map(function (x) { return { batt: x[0], company: x[1] }; }), units: UNITS, platoons: allPlt_(), platoonsOf: (function () { var o = {}; for (var b in UNITS) UNITS[b].forEach(function (co) { o[co] = plt_(co); }); return o; })(), codes: codes, tds: tds_(w.ss), today: today_(), todayTd: tdTodayAny_(w.ss), late: LATE_AFTER, terms: TERMS };
 }
 function currentTd_(tds) {
   var t = today_(), nxt = 0;
@@ -1860,7 +1860,7 @@ function annSeen_(a, u) { // is this published announcement meant for this cadet
 }
 function annWho_(a) { return (a.TYPE === 'OFFICIAL' || a['BY ROLE'] !== 'OFFICER') ? 'Admin' : 'Training Staff'; } // who has to approve it: Cadet Officer announcements to a company / platoon: Training Staff. Everything from Training Staff, and every official (whole unit) announcement: Admin.
 function annCanReview_(a, u) { return a.STATUS === 'PENDING' && (u.admin || (u.role === 'STAFF' && u.staff && annWho_(a) === 'Training Staff')) && String(a.BY).indexOf('(' + u.sn + ')') < 0; }
-function annOut_(a) { return { id: a.ID, on: tsx_(a.TIMESTAMP), type: a.TYPE, scope: annScopeTxt_(a), title: a.TITLE, body: a.BODY, by: a.BY, role: a['BY ROLE'], status: a.STATUS, reviewer: a['REVIEWED BY'], reviewedOn: tsx_(a['REVIEWED ON']), waiting: a.STATUS === 'PENDING' ? annWho_(a) : '' }; }
+function annOut_(a) { return { id: a.ID, on: tsx_(a.TIMESTAMP), type: a.TYPE, scope: annScopeTxt_(a), title: a.TITLE, body: a.BODY, img: String(a.IMAGE || ''), by: a.BY, role: a['BY ROLE'], status: a.STATUS, reviewer: a['REVIEWED BY'], reviewedOn: tsx_(a['REVIEWED ON']), waiting: a.STATUS === 'PENDING' ? annWho_(a) : '' }; }
 // Dashboard overview for a cadet: published announcements for them. Shout-outs have their own page (shoutWall).
 function overview(token) {
   var w = who_(token), ss = w.ss, u = w.u;
@@ -1874,29 +1874,56 @@ function shoutWall(token) {
   var w = who_(token);
   return objs_(sh_(w.ss, 'Voice', VOICE_HEAD), VOICE_HEAD).filter(function (r) { return r.TYPE === 'SHOUT-OUT' && r.STATUS === 'APPROVED'; }).reverse().slice(0, 100).map(function (r) { var an = r.ANONYMOUS === 'YES'; return { on: r.TIMESTAMP, to: r.TO, text: r.TEXT, anon: an, from: an ? 'Anonymous' : r.NAME, unit: an ? '' : r.COMPANY + ' / ' + r.PLATOON }; });
 }
-function postAnnouncement(token, type, batt, company, platoon, title, body, suOn, suSlots, suDeadline, suBatches) {
-  var w = need_(token), u = w.u, ss = w.ss; type = type === 'OFFICIAL' ? 'OFFICIAL' : 'UNIT'; title = String(title || '').trim(); body = String(body || '').trim();
+function postAnnouncement(token, type, batt, company, platoon, title, body, suOn, suSlots, suDeadline, suBatches, img) {
+  var w = need_(token), u = w.u, ss = w.ss; type = type === 'OFFICIAL' ? 'OFFICIAL' : 'UNIT'; title = String(title || '').trim(); body = String(body || '').replace(/\s+$/, '');
+  if (/^HTML:/.test(body)) { body = 'HTML:' + annClean_(body.slice(5)); if (body.length > 12000) return { ok: false, msg: 'The message is too long.' }; }   // formatted message (bold, italic, lists, spacing)
+  var plain = annPlain_(body);
   if (title.length < 3 || title.length > 80) return { ok: false, msg: 'The title must be 3 to 80 characters.' };
-  if (body.length < 5 || body.length > 1500) return { ok: false, msg: 'The message must be 5 to 1500 characters.' };
-  var b = '', co = '', pl = '', status;
-  if (type === 'OFFICIAL') { status = u.admin ? 'PUBLISHED' : 'PENDING'; }
+  if (plain.length < 5 || plain.length > 3000) return { ok: false, msg: 'The message must be 5 to 3000 characters.' };
+  var imgId = ''; if (img) { var im = annImgSave_(img, title); if (!im.ok) return im; imgId = im.id; }
+  var b = '', co = '', pl = '', status, cm = cmo_(u);
+  if (type === 'OFFICIAL') { status = u.admin || cm ? 'PUBLISHED' : 'PENDING'; }   // the CMO publishes right away
   else {
-    if (!u.full) { b = u.BATTALION; co = u.COMPANY; var ou = ownUnits_(u).filter(function (x) { return x[0] === String(batt || '') && x[1] === String(company || ''); })[0]; if (ou) { b = ou[0]; co = ou[1]; } pl = String(platoon || ''); if (pl && plt_(co).indexOf(pl) < 0) return { ok: false, msg: 'Choose a platoon of your company.' }; }
+    if (!u.full && !cm) { b = u.BATTALION; co = u.COMPANY; var ou = ownUnits_(u).filter(function (x) { return x[0] === String(batt || '') && x[1] === String(company || ''); })[0]; if (ou) { b = ou[0]; co = ou[1]; } pl = String(platoon || ''); if (pl && plt_(co).indexOf(pl) < 0) return { ok: false, msg: 'Choose a platoon of your company.' }; }
     else {
       b = String(batt || ''); co = String(company || ''); pl = String(platoon || '');
       if (!UNITS[b]) return { ok: false, msg: 'Choose the battalion. (For the whole unit, use an Official announcement.)' };
       if (co && UNITS[b].indexOf(co) < 0) return { ok: false, msg: 'Choose a company of that battalion.' };
       if (pl && (!co || plt_(co).indexOf(pl) < 0)) return { ok: false, msg: 'Choose the company, then a platoon of it.' };
     }
-    status = u.admin ? 'PUBLISHED' : 'PENDING'; // Cadet Officer: the Training Staff approves it first. Training Staff: the Admin approves it. Admin: published right away.
+    status = u.admin || cm ? 'PUBLISHED' : 'PENDING'; // CMO: published right away. Cadet Officer: the Training Staff approves it first. Training Staff: the Admin approves it. Admin: published right away.
   }
   var suN = 0, suD = ''; if (suOn === true || suOn === 'true') { suN = suSlots === '' || suSlots == null ? 0 : parseInt(suSlots, 10); if (isNaN(suN) || suN < 0 || suN > 5000) return { ok: false, msg: 'Slots must be a number from 1 to 5000 (or leave it empty for no limit).' }; suD = String(suDeadline || '').trim(); if (suD && (!/^\d{4}-\d{2}-\d{2}$/.test(suD) || suD < today_())) return { ok: false, msg: 'The sign-up deadline must be today or a later date.' }; }
   var suB = []; if (suOn === true || suOn === 'true') { var rawB = suBatches; if (typeof rawB === 'string') { try { rawB = JSON.parse(rawB); } catch (eB) { rawB = []; } } (rawB || []).forEach(function (x) { var lb = String(x && x.label || '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!lb) return; var sl = parseInt(x.slots, 10); suB.push({ label: lb, slots: isNaN(sl) || sl < 0 ? 0 : Math.min(sl, 5000) }); }); if (suB.length > 6) return { ok: false, msg: 'Up to 6 date / time options (batches).' }; }
   var da = dupSeen_('ann', u.sn, [type, b, co, pl, title, body, suOn ? 'SU' : '', suN, suD, JSON.stringify(suB)]); if (da) return { ok: false, dup: true, msg: dupMsg_('announcement', da) };
-  var id = uid_(); sh_(ss, 'Announcements', ANN_HEAD).appendRow([id, stamp_(), type, b, co, pl, title, body, byTag_(u), u.role, status, status === 'PUBLISHED' ? byTag_(u) : '', status === 'PUBLISHED' ? stamp_() : '']);
+  var id = uid_(), ash = sh_(ss, 'Announcements', ANN_HEAD); fixHead_(ash, ANN_HEAD); ash.appendRow([id, stamp_(), type, b, co, pl, title, body, byTag_(u), u.role, status, status === 'PUBLISHED' ? byTag_(u) : '', status === 'PUBLISHED' ? stamp_() : '', imgId]);
   if (suOn === true || suOn === 'true') { var ss0 = sh_(ss, 'Sign-up Setup', SU_SETUP); fixHead_(ss0, SU_SETUP); ss0.appendRow([id, suN || '', suD, '', suB.length ? JSON.stringify(suB) : '']); }
   log_(ss, 'ANNOUNCEMENT', u.name, (status === 'PUBLISHED' ? 'Published ' : 'Suggested ') + type + ': ' + title + (suOn ? ' (with sign-up)' : ''));
   return { ok: true, status: status, waiting: status === 'PENDING' ? annWho_({ TYPE: type, 'BY ROLE': u.role }) : '' };
+}
+
+// Formatted announcements: only simple formatting tags are kept (no links to scripts, no styles); the text and its spacing stay as typed.
+var ANN_TAGS = ['b', 'strong', 'i', 'em', 'u', 's', 'br', 'p', 'div', 'ul', 'ol', 'li', 'blockquote', 'h3'];
+function annClean_(h) {
+  h = String(h || '').replace(/<(script|style|iframe|object|embed|svg|math|template|noscript|textarea|select|button)[\s\S]*?<\/\1\s*>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+  return h.replace(/<\/?([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>/g, function (m, t) { t = t.toLowerCase(); if (ANN_TAGS.indexOf(t) < 0) return ''; if (t === 'br') return '<br>'; return m.charAt(1) === '/' ? '</' + t + '>' : '<' + t + '>'; }).replace(/<(?![a-z\/])/gi, '&lt;');
+}
+function annPlain_(body) { var s = String(body || ''); if (!/^HTML:/.test(s)) return s.trim(); return s.slice(5).replace(/<br>|<\/(p|div|li|h3|blockquote)>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim(); }
+// A picture on an announcement: saved in the portal's file storage (folder "Announcement Images"), shown to everyone who can see the announcement.
+var ANN_IMG_MAX = 1500000;
+function annImgSave_(img, title) {
+  var m = /^data:(image\/(jpeg|png|webp|gif));base64,([A-Za-z0-9+\/=]+)$/.exec(String(img || ''));
+  if (!m) return { ok: false, msg: 'The picture must be a JPG, PNG, WEBP or GIF image.' };
+  var bytes = Utilities.base64Decode(m[3]); if (bytes.length > ANN_IMG_MAX) return { ok: false, msg: 'The picture is too big (1.5 MB at most).' };
+  var nm = 'ANN-' + stamp_().replace(/[: ]/g, '') + '-' + String(title || '').replace(/[^\w\- ]/g, '').slice(0, 40) + '.' + (m[2] === 'jpeg' ? 'jpg' : m[2]);
+  return { ok: true, id: driveSub_('Announcement Images').createFile(Utilities.newBlob(bytes, m[1], nm)).getId() };
+}
+function annImage(token, fileId) {   // the picture of an announcement, for anyone logged in who can see that announcement
+  var w = who_(token), u = w.u; fileId = String(fileId || ''); if (!fileId) throw new Error('Not found.');
+  var a = objs_(sh_(w.ss, 'Announcements', ANN_HEAD), ANN_HEAD).filter(function (x) { return String(x.IMAGE || '') === fileId; })[0]; if (!a) throw new Error('Not found.');
+  var mine = String(a.BY).indexOf('(' + u.sn + ')') >= 0, ok = mine || u.staff || u.admin || (a.STATUS === 'PUBLISHED' && (u.role === 'CADET' ? annSeen_(a, u) : annVisible_(w.ss, u).some(function (x) { return x.ID === a.ID; })));
+  if (!ok) throw new Error('Not allowed.');
+  var b = DriveApp.getFileById(fileId).getBlob(); return { ok: true, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) };
 }
 
 // ---------- Sign-up / Headcount on an announcement (Ex. blood donation): cadets press "Willing to join"; the poster, the Training Staff and the Admin see the count and the list. No email: the portal notice (NEW badge / pop-up) is the notification. ----------
@@ -2020,8 +2047,11 @@ function inqOut_(r, m) { return { id: r.ID, on: r.TIMESTAMP, sn: r['STUDENT NUMB
 function addMsg_(ss, id, u, text) { sh_(ss, 'Messages', MSG_HEAD).appendRow([id, stamp_(), u.name, u.role === 'CADET' ? 'CADET' : u.role, text, u.sn]); }
 function setInq_(ss, r, status, assigned) { var s = sh_(ss, 'Inquiries', INQ_HEAD); s.getRange(r._row, ci_(INQ_HEAD, 'STATUS'), 1, 1).setValue(status); s.getRange(r._row, ci_(INQ_HEAD, 'ASSIGNED TO'), 1, 2).setValues([[assigned, stamp_()]]); }
 // Who answers: a cadet's inquiry is answered by the Training Staff (S1) and the Admin only. A Cadet Officer's own inquiry is answered by the Admin only. Cadet Officers never answer inquiries.
-function inqResponder_(u) { // Cadet Officers or Training Staff whose designation is S1, Corps Adjutant or Corps Personnel answer inquiries too
+// CMO (Civil-Military Operations officer, designation CMO / S7 / Civil-Military): answers Help & Inquiries and posts announcements (unit or whole unit) without approval.
+function cmo_(u) { if (!u || (u.role !== 'OFFICER' && u.role !== 'STAFF') || !u.approved) return false; var p = String(u.POSITION || '').toUpperCase(); return /(^|[^A-Z0-9])(CMO|S[- .]?7)($|[^A-Z0-9])/.test(p) || /CIVIL[\s-]*MILITARY/.test(p); }
+function inqResponder_(u) { // Cadet Officers or Training Staff whose designation is S1, Corps Adjutant, Corps Personnel or CMO answer inquiries too
   if (!u || (u.role !== 'OFFICER' && u.role !== 'STAFF') || !u.approved) return false; var p = String(u.POSITION || '').toUpperCase();
+  if (cmo_(u)) return true;
   return /(^|[^A-Z0-9])S[- .]?1($|[^A-Z0-9])/.test(p) || /CORPS\s+ADJUTANT/.test(p) || /CORPS\s+PERSONNEL/.test(p) || /CORPS\s+COMMANDER/.test(p) || /ADMIN(ISTRATIVE)?\s+NCO/.test(p);
 }
 // Other Training Staff can READ the cadet inquiries (view only); only the Admin, Admin NCO, S1, Corps Adjutant, Corps Personnel and Corps Commander answer.
