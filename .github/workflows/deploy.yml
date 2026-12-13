@@ -101,18 +101,10 @@ jobs:
             echo "login test: $(head -c 300 login.txt 2>/dev/null)"
             echo "--- database log"; tail -n 40 /tmp/db.log 2>/dev/null
             echo "--- server log"; tail -n 40 /tmp/server.log 2>/dev/null
-          } > /tmp/raw.txt
+          } > /tmp/raw.txt 2>&1 || true
           # never write secrets into the status file
-          python3 - <<'PY'
-          import os
-          t = open('/tmp/raw.txt').read()
-          for k in ('SUPABASE_DB_PASSWORD', 'SUPABASE_ACCESS_TOKEN', 'PROJECT_ID'):
-              v = os.environ.get(k)
-              if v: t = t.replace(v, '***' + k + '***')
-          open('/tmp/status.txt', 'w').write(t)
-          PY
+          perl -pe 's/\Q$ENV{SUPABASE_DB_PASSWORD}\E/***/g if $ENV{SUPABASE_DB_PASSWORD}; s/\Q$ENV{SUPABASE_ACCESS_TOKEN}\E/***/g if $ENV{SUPABASE_ACCESS_TOKEN}; s/\Q$ENV{PROJECT_ID}\E/<project>/g if $ENV{PROJECT_ID}' /tmp/raw.txt > /tmp/status.txt || cp /tmp/raw.txt /tmp/status.txt
+          mkdir -p /tmp/st && cd /tmp/st && git init -q && cp /tmp/status.txt status.txt
           git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
-          git fetch origin deploy-status:deploy-status 2>/dev/null || true
-          git checkout --orphan st 2>/dev/null; git rm -rq --cached . 2>/dev/null || true
-          cp /tmp/status.txt status.txt
-          git add -f status.txt && git commit -qm "deploy status ${{ github.sha }}" && git push -qf origin HEAD:deploy-status
+          git add status.txt && git commit -qm "deploy status ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:deploy-status
