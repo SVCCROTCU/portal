@@ -105,3 +105,18 @@ if "tds" in TXT:
 
 if "grades" in TXT:
     r = post({"admin": "grades", "key": k}); print("\ngrades:", r.get("v") if "v" in r else "ERROR\n" + "\n".join(mask(l) for l in str(r.get("e")).split("\n")[:10]))
+
+if "att" in TXT.split():
+    from collections import Counter
+    a = post({"admin": "export", "key": k, "sheet": "ATTENDANCE"}).get("v") or []
+    print("\nATTENDANCE header:", a[0][:9] if a else None)
+    for j, h in enumerate(a[0] if a else []):
+        if str(h).startswith("TD"):
+            c = Counter(str(r[j]).strip() if j < len(r) else "" for r in a[1:])
+            if sum(v for kk, v in c.items() if kk): print(" ", h, dict(c))
+    for name, cols in (("Time In-Out", ("TD",)), ("Special Attendance", ("TD", "EVENT", "STATUS")), ("Scan Log", ())):
+        v = post({"admin": "export", "key": k, "sheet": name}).get("v") or []
+        if not v: continue
+        H = [str(x).strip() for x in v[0]]; print(" ", name, "header", H[:8], "rows", len(v) - 1)
+        if cols and all(c in H for c in cols): print("   by", cols, dict(Counter(tuple(mask(str(r[H.index(c)])) if c == "EVENT" else (str(r[H.index(c)].get("$d")) if isinstance(r[H.index(c)], dict) else str(r[H.index(c)])) for c in cols) for r in v[1:])))
+        if name == "Scan Log": print("   last stamps:", [ (str(r[0].get("$d")) if isinstance(r[0], dict) else mask(r[0])) for r in v[-3:]])
