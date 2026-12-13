@@ -2522,25 +2522,40 @@ function taskMail_(to, subject, name, inner) {
   if (!to) return false; var u = portalUrl_(); try { sendMail_({ to: to, name: UNIT, subject: subject, htmlBody: mailShell_(name, inner + (u ? '<p><a href="' + u + '">Open the portal</a> (My Tasks)</p>' : '')) }); return true; } catch (e) { return false; }
 }
 function mailOf_(ss, sn) { try { var p = person_(ss, String(sn).toUpperCase()); if (p && p._row) return { email: p.EMAIL, name: p.NAME }; var a = acct_(ss, String(sn).toUpperCase()); return a && a.ROLE === 'ADMIN' ? { email: a.EMAIL, name: a.NAME } : { email: '', name: '' }; } catch (e) { return { email: '', name: '' }; } }
-function taskReminders_(ss, send) {
-  var t = today_(), off = {}; taskPeople_(ss, true).forEach(function (o) { off[String(o['STUDENT NUMBER']).toUpperCase()] = o; });
+// Reminders go out as ONE email per person per day (a summary of all their tasks), not one email per task: fewer emails, so Gmail does not flag the portal.
+function taskReminders_(ss, send, done) {
+  var t = today_(), off = {}, who = {}, by = {}; done = done || {}; taskPeople_(ss, true).forEach(function (o) { off[String(o['STUDENT NUMBER']).toUpperCase()] = o; });
+  var add = function (m, k, o, item) { if (done[item.key]) return; (m[k] = m[k] || { o: o, items: [] }).items.push(item); };
   objs_(sh_(ss, 'Tasks', TASK_HEAD), TASK_HEAD).forEach(function (r) {
-    if (r.STATUS === 'VERIFIED' || r.STATUS === 'SUBMITTED' || !dOk_(r['DUE DATE'])) return;
-    var d = dDiff_(r['DUE DATE'], t), o = off[String(r['OFFICER SN']).toUpperCase()]; if (!o || !o.EMAIL) return;
-    var box = taskBox_(r.TITLE, r.DETAILS, r['ASSIGNED BY'], r['DATE ASSIGNED'], r['DUE DATE']), prog = '<p>Your progress so far: <b>' + (Number(r.PROGRESS) || 0) + '%</b>. Open My Tasks to update it or to submit your accomplishment.</p>';
-    var bell = function (ok, title) { if (ok) try { notify_(ss, String(r['OFFICER SN']).toUpperCase(), 'TASK', title, r.TITLE, 'tasks' + tref_(r.TITLE)); } catch (e) {} };
-    if (d === 1) bell(send('TASK1|' + r.ID, o.EMAIL, UNIT + ': Reminder - task due tomorrow', o.NAME, '<p>This is a reminder that the task below is <b>due tomorrow</b>.</p>' + box + prog), 'Task due tomorrow');
-    else if (d === 0) bell(send('TASK0|' + r.ID, o.EMAIL, UNIT + ': Reminder - task due today', o.NAME, '<p>The task below is <b>due today</b>.</p>' + box + prog), 'Task due today');
+    if (r.STATUS === 'VERIFIED' || r.STATUS === 'SUBMITTED' || r.STATUS === 'CANCELLED' || !dOk_(r['DUE DATE'])) return;
+    var osn = String(r['OFFICER SN']).toUpperCase(), d = dDiff_(r['DUE DATE'], t), o = off[osn]; if (!o || !o.EMAIL) return;
+    var it = function (kind, key, bellT) { return { kind: kind, key: key, r: r, d: d, bell: bellT }; };
+    if (d === 1) add(who, osn, o, it('tomorrow', 'TASK1|' + r.ID, 'Task due tomorrow'));
+    else if (d === 0) add(who, osn, o, it('today', 'TASK0|' + r.ID, 'Task due today'));
     else if (d < 0) {
       // overdue: the officer is reminded EVERY day until the task is submitted; the one who assigned it is told on the first day and then every 3rd day
-      bell(send('TASKO|' + r.ID + '|' + t, o.EMAIL, UNIT + ': Task overdue', o.NAME, '<p>The task below is now <b style="color:#c0392b">overdue</b> (' + (-d) + ' day' + (d === -1 ? '' : 's') + '). Please submit your accomplishment as soon as possible or talk to the Training Staff who assigned it.</p>' + box + prog), 'Task OVERDUE (' + (-d) + ' day' + (d === -1 ? '' : 's') + ')');
-      var by = mailOf_(ss, r['ASSIGNED BY SN']); if (by.email && (-d - 1) % 3 === 0) send('TASKOS|' + r.ID + '|' + t, by.email, UNIT + ': Overdue task of ' + r['OFFICER NAME'], by.name, '<p>The task you assigned to <b>' + esc_(r['OFFICER NAME']) + '</b> is overdue (' + (-d) + ' day' + (d === -1 ? '' : 's') + ', progress ' + (Number(r.PROGRESS) || 0) + '%).</p>' + box);
+      add(who, osn, o, it('overdue', 'TASKO|' + r.ID + '|' + t, 'Task OVERDUE (' + (-d) + ' day' + (d === -1 ? '' : 's') + ')'));
+      if ((-d - 1) % 3 === 0) { var bsn = String(r['ASSIGNED BY SN']).toUpperCase(), bm = mailOf_(ss, bsn); if (bm.email) add(by, bsn, { EMAIL: bm.email, NAME: bm.name }, it('given', 'TASKOS|' + r.ID + '|' + t, '')); }
     }
     // not acknowledged: still ASSIGNED with 0% one day or more after it was given (every 2nd day: day 1, 3, 5 ...), until the officer opens it and updates the progress
     if (d >= 0 && r.STATUS === 'ASSIGNED' && !(Number(r.PROGRESS) > 0) && dOk_(r['DATE ASSIGNED'])) {
-      var since = dDiff_(t, r['DATE ASSIGNED']);
-      if (since >= 1 && since % 2 === 1) bell(send('TASKU|' + r.ID + '|' + t, o.EMAIL, UNIT + ': Task not yet acknowledged', o.NAME, '<p>You have not opened the task below yet. Open <b>My Tasks</b> and update the progress (even 10%) so the Training Staff knows you saw it.</p>' + box), 'New task not yet acknowledged');
+      var since = dDiff_(t, r['DATE ASSIGNED']); if (since >= 1 && since % 2 === 1) add(who, osn, o, it('unseen', 'TASKU|' + r.ID + '|' + t, 'New task not yet acknowledged'));
     }
+  });
+  var td = 'padding:6px 8px;border:1px solid #e0e5d8', th = 'padding:6px 8px;background:#eef2e8;text-align:left';
+  var table = function (items, cols) { return '<table style="border-collapse:collapse;width:100%;margin:6px 0 12px;font-size:14px"><tr>' + cols.map(function (c) { return '<th style="' + th + '">' + c[0] + '</th>'; }).join('') + '</tr>' + items.map(function (x) { return '<tr>' + cols.map(function (c) { return '<td style="' + td + '">' + c[1](x) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>'; };
+  var late = function (x) { return '<b style="color:#c0392b">' + (-x.d) + ' day' + (x.d === -1 ? '' : 's') + '</b>'; }, pct = function (x) { return (Number(x.r.PROGRESS) || 0) + '%'; };
+  var mine = [['Task', function (x) { return '<b>' + esc_(x.r.TITLE) + '</b>'; }], ['Assigned by', function (x) { return esc_(x.r['ASSIGNED BY']); }], ['Due', function (x) { return esc_(x.r['DUE DATE']); }], ['Progress', pct]];
+  var SEC = [['overdue', '<b style="color:#c0392b">Overdue</b>: please submit your accomplishment as soon as possible or talk to the one who assigned it.', mine.concat([['Late', late]])], ['today', '<b>Due today</b>', mine], ['tomorrow', '<b>Due tomorrow</b>', mine], ['unseen', '<b>Not yet acknowledged</b>: open My Tasks and update the progress (even 10%) so the one who assigned it knows you saw it.', mine]];
+  Object.keys(who).forEach(function (sn) {
+    var g = who[sn], n = g.items.length, has = function (k) { return g.items.some(function (x) { return x.kind === k; }); };
+    var subj = UNIT + ': ' + (has('overdue') ? 'Task reminder - you have overdue tasks' : has('today') ? 'Task reminder - due today' : has('tomorrow') ? 'Task reminder - due tomorrow' : 'Task reminder - task not yet acknowledged') + (n > 1 ? ' (' + n + ')' : '');
+    var html = '<p>Here is your task summary for today.</p>' + SEC.map(function (s) { var l = g.items.filter(function (x) { return x.kind === s[0]; }); return l.length ? '<p style="margin:10px 0 2px">' + s[1] + '</p>' + table(l, s[2]) : ''; }).join('') + '<p>Open <b>My Tasks</b> to update your progress or to submit your accomplishment.</p>';
+    if (send(g.items.map(function (x) { return x.key; }), g.o.EMAIL, subj, g.o.NAME, html)) g.items.forEach(function (x) { try { notify_(ss, sn, 'TASK', x.bell, x.r.TITLE, 'tasks' + tref_(x.r.TITLE)); } catch (e) {} });
+  });
+  Object.keys(by).forEach(function (sn) {
+    var g = by[sn], n = g.items.length;
+    send(g.items.map(function (x) { return x.key; }), g.o.EMAIL, UNIT + ': Overdue tasks you assigned' + (n > 1 ? ' (' + n + ')' : ''), g.o.NAME, '<p>These tasks you assigned are overdue:</p>' + table(g.items, [['Task', function (x) { return '<b>' + esc_(x.r.TITLE) + '</b>'; }], ['Assigned to', function (x) { return esc_(x.r['OFFICER NAME']); }], ['Due', function (x) { return esc_(x.r['DUE DATE']); }], ['Late', late], ['Progress', pct]]));
   });
 }
 function isWeekend_(d) { var x = new Date(String(d) + 'T00:00:00Z').getUTCDay(); return x === 0 || x === 6; }
@@ -3495,9 +3510,10 @@ function runNotices_(ss, max, only) {
   var c = ctx_(ss), sent = 0, quota = 0; try { quota = MailApp.getRemainingDailyQuota(); } catch (e) {} if (quota && quota - MQ_KEEP < max) max = Math.max(0, quota - MQ_KEEP);
   if (!only && !NO_FILL_) { fillAbsent_(ss); c = ctx_(ss); }
   var send = function (key, to, subject, name, inner, note) {
-    if (sent >= max || done[key] || !to) return; try { sendMail_({ to: to, name: UNIT, subject: subject, htmlBody: mailShell_(name, inner, note) }); log.appendRow([key, stamp_(), to]); done[key] = 1; sent++; return true; } catch (e) {}
+    var keys = [].concat(key).filter(function (k) { return !done[k]; }); // a summary email carries several keys (one per task); each is logged so it is not sent again
+    if (sent >= max || !keys.length || !to) return; try { sendMail_({ to: to, name: UNIT, subject: subject, htmlBody: mailShell_(name, inner, note) }); keys.forEach(function (k) { log.appendRow([k, stamp_(), to]); done[k] = 1; }); sent++; return true; } catch (e) {}
   };
-  if (!only) try { taskReminders_(ss, send); } catch (et) {}
+  if (!only) try { taskReminders_(ss, send, done); } catch (et) {}
   cadets_(ss, true).forEach(function (r) {
     if (only && r['STUDENT NUMBER'] !== only) return;
     var sn = r['STUDENT NUMBER'], g = calc_(c, sn), url = '';

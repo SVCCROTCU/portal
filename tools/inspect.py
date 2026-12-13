@@ -230,3 +230,10 @@ if "mail2" in TXT.split():
 
 if "mailtest" in TXT.split():
     r = post({"admin": "mailtest", "key": k}); print("\nmailtest:", r)
+
+TZS = {"Voice": ["TIMESTAMP", "REVIEWED ON", "REPLY ON", "SEEN ON"], "Inquiries": ["TIMESTAMP", "LAST UPDATE", "ENDORSED ON"], "Messages": ["TIMESTAMP"]}
+if "tzfix" in TXT.split():
+    print("\ntzfix dry:", json.dumps(post({"admin": "shiftDates", "key": k, "sheets": TZS, "hours": 0, "dry": True}).get("v")))
+for w in TXT.split():
+    if w.startswith("tzfix-go"):  # tzfix-go=-15
+        h = int(w.split("=")[1]); print("\ntzfix apply", h, ":", json.dumps(post({"admin": "shiftDates", "key": k, "sheets": TZS, "hours": h}).get("v")))

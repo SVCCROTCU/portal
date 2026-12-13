@@ -257,6 +257,26 @@ async function admin(b: any) {
     }
     return { v: res };
   }
+  if (b.admin === 'shiftDates') { // moves the date-time cells ({$d}) of the given columns by N hours (fixes rows copied from a Sheet in another time zone); text dates are not touched
+    const res: any = {}; const H = Number(b.hours || 0) * 3600000;
+    for (const [name, cols] of Object.entries(b.sheets || {}) as [string, string[]][]) {
+      await sql.begin(async (t: any) => {
+        await t`select pg_advisory_xact_lock(7701)`;
+        const [s] = await t`select sid from gs_sheet where name = ${name}`; if (!s) { res[name] = { e: 'no tab' }; return; }
+        const cur = await t`select r, v from gs_rows where sid = ${s.sid} order by r`; if (!cur.length) { res[name] = { rows: 0 }; return; }
+        const head = (cur[0].v || []).map((h: any) => String(h).trim()); const js = cols.map((c) => head.indexOf(c));
+        const info: any = {}; const upd: any[] = [];
+        cols.forEach((c, i) => { info[c] = js[i] < 0 ? 'missing' : { date: 0, text: 0, empty: 0 }; });
+        for (const x of cur) { if (x.r === 0) continue; const v = (x.v || []).slice(); let ch = false;
+          js.forEach((j, i) => { if (j < 0) return; const c = v[j], o = info[cols[i]];
+            if (c && typeof c === 'object' && c.$d !== undefined) { o.date++; if (H) { v[j] = { $d: Number(c.$d) + H }; ch = true; } } else if (c === '' || c == null) o.empty++; else o.text++; });
+          if (ch) upd.push({ r: x.r, v }); }
+        if (!b.dry && upd.length) { const [{ seq }] = await t`select nextval('gs_seq') as seq`; for (const c of upd) await t`update gs_rows set v = ${t.json(c.v)}, seq = ${seq} where sid = ${s.sid} and r = ${c.r}`; await t`update gs_sheet set epoch = epoch + 1, seq = ${seq} where sid = ${s.sid}`; }
+        res[name] = { cols: info, rowsChanged: b.dry ? 0 : upd.length, dry: !!b.dry };
+      });
+    }
+    return { v: res };
+  }
   if (b.admin === 'registrar') { // the Admin Officer uploads the registrar's list (Excel): it replaces the REGISTRAR tab, then the cadets are checked against it
     const rows: any[][] = (Array.isArray(b.rows) ? b.rows : []).filter((r: any) => Array.isArray(r)).map((r: any[]) => r.map((x) => (x == null ? '' : String(x).trim())));
     const h = rows[0] || [], cs = h.findIndex((x) => /STUDENT\s*(NO|NUM|#)/i.test(x)), cn = h.findIndex((x) => /^\s*NAME/i.test(x));
