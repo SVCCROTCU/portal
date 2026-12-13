@@ -1575,6 +1575,16 @@ function addAptitude(token, sn, td, code, entry, pts, type, sc) {
     return { ok: true, msg: 'Saved: ' + p.NAME + ' - ' + entry };
   } finally { lock.releaseLock(); }
 }
+// The same merit / demerit for a whole company or platoon (VIE, Dec 13). preview: only counts the cadets. Each cadet goes through addAptitude (same checks: TD, points, no duplicate on the same TD).
+function aptGroup(token, td, sc, code, entry, pts, type, preview) {
+  var w = need_(token), u = w.u; if (!(u.staff || (u.role === 'OFFICER' && u.approved))) throw new Error('Not allowed.');
+  sc = sc || {}; if (!sc.company) return { ok: false, msg: 'Choose the company (and the platoon if it is only one platoon).' };
+  var f = scope_(w, { batt: String(sc.batt || ''), company: String(sc.company), platoon: String(sc.platoon || '') }, false), L = cadets_(w.ss, true).filter(function (r) { return f(r) && r.COMPANY === String(sc.company) && (!sc.batt || r.BATTALION === String(sc.batt)); });
+  if (preview) return { ok: true, n: L.length };
+  if (!L.length) return { ok: false, msg: 'No active cadets in that company / platoon.' };
+  var ok = 0, dup = 0, bad = 0, why = ''; L.forEach(function (r) { var x = addAptitude(token, r['STUDENT NUMBER'], td, code, entry, pts, type); if (x.ok) ok++; else if (x.dup) dup++; else { bad++; why = why || x.msg; } });
+  return { ok: ok > 0, n: ok, dup: dup, bad: bad, msg: 'Saved for ' + ok + ' cadet(s).' + (dup ? ' ' + dup + ' already had it on this TD.' : '') + (bad ? ' ' + bad + ' not saved: ' + why : '') };
+}
 // What is already recorded for this person on this TD (shown while the Student Number is typed / scanned, before anything is saved): attendance, time in / out, merits and demerits.
 function existingRecord(token, raw, td) {
   var w = need_(token), ss = w.ss, u = w.u; if (!(u.staff || u.role === 'OFFICER')) return { ok: false, msg: 'Not allowed.' };
