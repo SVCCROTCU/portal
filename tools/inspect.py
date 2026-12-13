@@ -175,3 +175,23 @@ if "tz2" in TXT.split():
             if i < len(nt) and abs(nt[i] - tt) <= 60000: best = h; break
         d[(kd, best)] += 1
     print("tz2 message->notification hour shift:", d.most_common(8))
+
+if "tz3" in TXT.split():
+    from collections import Counter
+    import datetime as _dt
+    def ms(x):
+        if isinstance(x, dict) and "$d" in x: return x["$d"], "D"
+        try: return (_dt.datetime.strptime(str(x)[:16], "%Y-%m-%d %H:%M") - _dt.timedelta(hours=8)).replace(tzinfo=_dt.timezone.utc).timestamp() * 1000, "S"
+        except Exception: return None, None
+    for name in ("Activity Log", "Messages", "Inquiries", "Voice", "Notifications"):
+        v = post({"admin": "export", "key": k, "sheet": name}).get("v") or []
+        j = 0 if name == "Activity Log" else 1
+        seq = [ms(r[j]) if j < len(r) else (None, None) for r in v[1:]]
+        hist = Counter()
+        for i, (t, kd) in enumerate(seq):
+            if kd != "D": continue
+            pv = next((seq[q][0] for q in range(i - 1, -1, -1) if seq[q][1] == "S"), None)
+            nx = next((seq[q][0] for q in range(i + 1, len(seq)) if seq[q][1] == "S"), None)
+            ok = tuple(h for h in range(-14, 15) if (pv is None or t + h * 3600000 >= pv - 60000) and (nx is None or t + h * 3600000 <= nx + 60000))
+            hist[ok if len(ok) < 6 else ("wide", len(ok))] += 1
+        print("tz3", name, hist.most_common(6))
