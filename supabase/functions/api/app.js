@@ -1019,7 +1019,7 @@ function fillFirstBattalion_(ss) {
 // ---------- Military Police: tall cadets who still have no company, or who will move to another company ----------
 function mpCandidates(token, minCm, noUnit) {
   var w = need_(token); if (!w.u.staff) return { ok: false, msg: 'Training Staff and Admin only.' }; minCm = Number(minCm) || 170;
-  var list = cadets_(w.ss, false).filter(function (r) { return !(r.COMPANY === 'HQ' && r.PLATOON === 'MILITARY POLICE') && heightCm_(r.HEIGHT) >= minCm && (!noUnit || !r.COMPANY); })
+  var list = cadets_(w.ss, true).filter(function (r) { return !(r.COMPANY === 'HQ' && r.PLATOON === 'MILITARY POLICE') && heightCm_(r.HEIGHT) >= minCm && (!noUnit || !r.COMPANY); })
     .sort(function (x, y) { return heightCm_(y.HEIGHT) - heightCm_(x.HEIGHT) || (x.NAME < y.NAME ? -1 : 1); }).slice(0, 150)
     .map(function (r) { return { sn: r['STUDENT NUMBER'], name: r.NAME, gender: r.GENDER, height: heightCm_(r.HEIGHT), unit: r.COMPANY ? r.BATTALION + ' / ' + r.COMPANY + ' / ' + r.PLATOON : 'No company yet', status: r.STATUS }; });
   var c = counts_(w.ss), cap = HQ_CAP['MILITARY POLICE'] || 10, used = c.pl['1ST|HQ|MILITARY POLICE'] || 0;
@@ -2983,7 +2983,7 @@ var REC_FIELDS = ['COURSE', 'CONTACT NR', 'HOME ADDRESS', 'B TYPE', 'RELIGION', 
 function adminCadets(token) {
   var w = recOnly_(token), c = ctx_(w.ss);
   return cadets_(w.ss, false, true).sort(function (a, b) { return a.NAME < b.NAME ? -1 : 1; }).map(function (r) {
-    var g = null; try { g = r.STATUS === 'ACTIVE' ? calc_(c, r['STUDENT NUMBER']) : null; } catch (e) { g = null; } var o = { sn: r['STUDENT NUMBER'], name: r.NAME, dob: profDob_(r.DOB), dobIso: dobNorm_(r.DOB), status: r.STATUS, registrar: r.REGISTRAR, hc: r['HARD COPY'], abs: g ? g.abs : '', dropped: g ? g.dropped : false, final: g && g.finalReady ? g.finalGrade : '', remark: g ? (g.dropped ? 'DROPPED' : g.remark) : '', dropType: r['DROP TYPE'] || '', dropReason: r['DROP REASON'] || '', dropOn: String(r['DROPPED ON'] || '').slice(0, 10), cocc: isCocc_(r) };
+    var g = null; try { g = r.STATUS === 'ACTIVE' ? calc_(c, r['STUDENT NUMBER']) : null; } catch (e) { g = null; } var o = { sn: r['STUDENT NUMBER'], name: r.NAME, dob: profDob_(r.DOB), dobIso: dobNorm_(r.DOB), GENDER: String(r.GENDER || '').toUpperCase(), status: r.STATUS, registrar: r.REGISTRAR, hc: r['HARD COPY'], abs: g ? g.abs : '', dropped: g ? g.dropped : false, final: g && g.finalReady ? g.finalGrade : '', remark: g ? (g.dropped ? 'DROPPED' : g.remark) : '', dropType: r['DROP TYPE'] || '', dropReason: r['DROP REASON'] || '', dropOn: String(r['DROPPED ON'] || '').slice(0, 10), cocc: isCocc_(r) };
     REC_FIELDS.forEach(function (f) { o[f] = r[f]; }); return o;
   });
 }
@@ -3032,7 +3032,10 @@ function adminSaveCadet(token, sn, f, status) {
   var b = String(f.BATTALION || p.BATTALION), co = String(f.COMPANY || p.COMPANY), pl = String(f.PLATOON || p.PLATOON);
   if (!UNITS[b] || UNITS[b].indexOf(co) < 0) return { ok: false, msg: 'That company is not in that battalion.' }; if (plt_(co).indexOf(pl) < 0) return { ok: false, msg: 'That platoon does not exist in ' + co + ' Company.' };
   if ((b !== p.BATTALION || co !== p.COMPANY || pl !== p.PLATOON) && !p['DROP TYPE'] && full_(counts_(w.ss, String(p['STUDENT NUMBER']).toUpperCase(), (p.STATUS === 'ACTIVE' || p['HARD COPY'] === 'SUBMITTED') ? 'hc' : false), b, co, pl, String(p.GENDER || '').toUpperCase())) return { ok: false, msg: co + ' Company ' + pl + ' Platoon is already full (' + (co === 'HQ' ? (HQ_CAP[pl] || '') : PLATOON_CAP) + ' cadets). Choose another platoon.' }; // a unit change from here may not push a platoon over its limit
+  var g0 = String(p.GENDER || '').toUpperCase(), g = f.GENDER != null && String(f.GENDER).trim() ? String(f.GENDER).trim().toUpperCase() : g0; if (g !== g0 && g !== 'MALE' && g !== 'FEMALE') return { ok: false, msg: 'Gender must be MALE or FEMALE.' };
+  if (g === 'FEMALE' && co !== 'HQ' && co !== 'COCC' && pl !== '3RD') return { ok: false, msg: 'Female cadets are always in the 3RD platoon. Choose the 3RD platoon (or HQ) too.' };
   var a = w.ss.getSheetByName('AER'), ch = [];
+  if (g !== g0) { setv_(a, p._row, AH, 'GENDER', g); ch.push('GENDER'); }
   REC_FIELDS.forEach(function (h) { if (f[h] == null) return; var v = String(f[h]).trim().slice(0, 120); if (h === 'CONTACT NR' || h === 'BENEFICIARY CONTACT') { var mv = mob_(v); if (v && !mv) return; v = mv; } if (h === 'COURSE') v = course_(v); if (v !== String(p[h])) { setv_(a, p._row, AH, h, v); ch.push(h); } });
   if (f.DOB != null && String(f.DOB).trim() !== '') { var nd = dobNorm_(f.DOB); if (!/^\d{4}-\d{2}-\d{2}$/.test(nd) || nd < '1950-01-01' || nd > today_()) return { ok: false, msg: 'Please enter a valid date of birth.' }; if (nd !== dobNorm_(p.DOB)) { setDob_(a, p._row, nd); ch.push('DOB'); } }
   if (b === 'COCC') { if (String(p.COCC || '').toUpperCase() !== 'YES') { setv_(a, p._row, AH, 'COCC', 'YES'); ch.push('COCC'); } } else { if (p.BATTALION === 'COCC' && p.COCC === 'YES') { setv_(a, p._row, AH, 'COCC', ''); setv_(a, p._row, AH, 'COCC LEADS', ''); ch.push('COCC'); } } // COCC follows the unit
