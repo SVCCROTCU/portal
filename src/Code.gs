@@ -3123,31 +3123,34 @@ function heightCm_(v) {
 // mode 'form' (default): for each platoon, take the OFFICIAL cadets, rank them tallest first and FORM the squads (9 per squad). The tallest cadets become the Squad Leaders (one per squad), the next tallest the Alpha Fire Team Leaders, then the Bravo Fire Team Leaders, Automatic Riflemen, Grenadiers and Riflemen, dealt out snake-style so every squad gets a balanced mix.
 // mode 'roles': keep the squads you already made and only give designations inside each squad (tallest first).
 function squadAuto(token, sc, unit, mode, onlyActive) {
-  var w = need_(token); return squadCore_(w.ss, scope_(w, sc), mode !== 'roles', unit, onlyActive, w.u.name, null);
+  var w = need_(token); return squadCore_(w.ss, scope_(w, sc), mode !== 'roles', unit, true, w.u.name, null);   // only ACTIVE cadets are put in squads (VIE, Dec 13)
 }
 // fixed(r) (optional): cadets that must not be moved (locked, or already told their squad); everybody else is (re)formed tallest first.
 function squadCore_(ss, f, form, unit, onlyActive, who, fixed) {
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   fixed = fixed || function (r) { return r['SQUAD LOCKED'] === 'YES'; };
   try {
-    var a = ss.getSheetByName('AER'), G = {}, n = 0, sq = 0, extra = 0; fixHead_(a, AH);
+    var a = ss.getSheetByName('AER'), G = {}, n = 0, sq = 0, extra = 0, wait = 0; fixHead_(a, AH);
     var tall = function (x, y) { return (heightCm_(y.HEIGHT) - heightCm_(x.HEIGHT)) || (String(x.NAME) < String(y.NAME) ? -1 : 1); };
     cadets_(ss, !!onlyActive).filter(f).forEach(function (r) { if ((!form && !r.SQUAD) || (unit && r.COMPANY + ' / ' + r.PLATOON !== unit)) return; var k = [r.BATTALION, r.COMPANY, r.PLATOON].concat(form ? [] : [r.SQUAD]).join('|'); (G[k] = G[k] || []).push(r); });
+    var clr = function (r) { wait++; if (!r.SQUAD && !r['SQUAD ROLE']) return; setv_(a, r._row, AH, 'SQUAD', ''); setv_(a, r._row, AH, 'SQUAD ROLE', ''); setv_(a, r._row, AH, 'SQUAD LEADER', ''); };
     var put = function (r, squad, role) { if (!role) extra++; setv_(a, r._row, AH, 'SQUAD', squad); setv_(a, r._row, AH, 'SQUAD ROLE', role); setv_(a, r._row, AH, 'SQUAD LEADER', role === 'SQUAD LEADER' ? 'YES' : ''); n++; };
     Object.keys(G).forEach(function (k) {
       var L = G[k].filter(function (r) { return !fixed(r); }).sort(tall), K = G[k].filter(function (r) { return fixed(r) && r.SQUAD && r.SQUAD !== PSG_SQ; }); // locked cadets are never changed
       if (!form) { if (/\|PSG$/.test(k)) return; sq++; L.forEach(function (r, i) { put(r, r.SQUAD, SQUAD_AUTO_ORDER[i] || ''); }); return; }
       var havePsg = G[k].some(function (r) { return fixed(r) && r['SQUAD ROLE'] === PSG; });
-      if (!havePsg && L.length + K.length >= 2 && L.length) { put(L[0], PSG_SQ, PSG); L = L.slice(1); sq++; } // the tallest of the platoon
+      if (form && onlyActive) { var kp = k.split('|'); cadets_(ss, false).forEach(function (r) { if (r.STATUS !== 'ACTIVE' && r.BATTALION === kp[0] && r.COMPANY === kp[1] && r.PLATOON === kp[2] && !fixed(r)) clr(r); }); } // not active yet: no squad
+      var per0 = SQUAD_AUTO_ORDER.length, hasSq = K.length > 0;
+      if (!havePsg && L.length && (hasSq ? L.length + K.length >= 2 : L.length - 1 >= per0)) { put(L[0], PSG_SQ, PSG); L = L.slice(1); sq++; } // the tallest of the platoon (only when the platoon has at least one full squad)
       var per = SQUAD_AUTO_ORDER.length, taken = {}, top = 0;
       K.forEach(function (r) { taken[r.SQUAD + '|' + r['SQUAD ROLE']] = 1; var n0 = parseInt(r.SQUAD, 10); if (n0 > top) top = n0; });
       var sqs = {}; K.forEach(function (r) { sqs[r.SQUAD] = 1; });
       var slots = []; SQUAD_AUTO_ORDER.forEach(function (role) { Object.keys(sqs).sort(function (x, y) { return (parseInt(x, 10) || 0) - (parseInt(y, 10) || 0) || (x < y ? -1 : 1); }).forEach(function (s) { if (!taken[s + '|' + role]) slots.push([s, role]); }); }); // vacant posts of locked squads, leading posts first
       L.slice(0, slots.length).forEach(function (r, i) { put(r, slots[i][0], slots[i][1]); });
-      var rest = L.slice(slots.length), cnt = Math.ceil(rest.length / per); sq += Object.keys(sqs).length + cnt;
+      var rest = L.slice(slots.length), cnt = Math.floor(rest.length / per), left = rest.slice(cnt * per); rest = rest.slice(0, cnt * per); left.forEach(clr); sq += Object.keys(sqs).length + cnt;   // only full squads are formed; the others wait until the platoon has enough active cadets (VIE, Dec 13)
       rest.forEach(function (r, i) { var tier = Math.floor(i / cnt), pos = i % cnt; if (tier % 2) pos = cnt - 1 - pos; put(r, String(top + pos + 1), SQUAD_AUTO_ORDER[tier]); });
     });
-    log_(ss, 'SQUAD', who, 'Auto ' + (form ? 'squads + designations' : 'designations') + ' (tallest first): ' + sq + ' squads, ' + n + ' cadets' + (unit ? ' in ' + unit : '')); return { ok: true, squads: sq, cadets: n, extra: extra };
+    log_(ss, 'SQUAD', who, 'Auto ' + (form ? 'squads + designations' : 'designations') + ' (tallest first): ' + sq + ' squads, ' + n + ' cadets' + (wait ? ', ' + wait + ' waiting for a full squad / not active' : '') + (unit ? ' in ' + unit : '')); return { ok: true, squads: sq, cadets: n, extra: extra, waiting: wait };
   } finally { lock.releaseLock(); }
 }
 // Automatic squads: every platoon that has ACTIVE cadets without a squad is formed tallest first. Cadets who are locked or were already told their squad keep it; the new cadets fill the vacant posts of those squads (or start a new squad).
