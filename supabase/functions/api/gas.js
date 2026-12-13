@@ -92,7 +92,7 @@ export class Sheet {
     if (!this.rows) { this.rows = this._b().rows.slice(); this.own = new Set(); this.ctx.work[this.name] = this; }
     return this.rows;
   }
-  _row(i) { var rows = this._w(false); if (!this.own.has(i)) { rows[i] = rows[i] ? rows[i].slice() : []; this.own.add(i); } this.ctx.dirtyRow(this.name, i); return rows[i]; }
+  _row(i) { var rows = this._w(false); if (!this.own.has(i) || !rows[i]) { rows[i] = rows[i] ? rows[i].slice() : []; this.own.add(i); } this.ctx.dirtyRow(this.name, i); return rows[i]; }
   _trim() { var rows = this.rows; while (rows.length && (!rows[rows.length - 1] || rows[rows.length - 1].every(isEmpty))) rows.pop(); }
   _meta() { return this.ctx.meta(this.name); }
   getName() { return this.name; }
