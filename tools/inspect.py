@@ -1,0 +1,42 @@
+# Prints only structure and counts (no names, no student numbers) for debugging. Output goes to the public inspect-status branch.
+import json, os, re, urllib.request, collections
+u = "https://%s.supabase.co/functions/v1/api?forceFunctionRegion=ap-southeast-1" % os.environ["PROJECT_ID"]
+def post(b):
+    r = urllib.request.Request(u, data=json.dumps(b).encode(), headers={"Content-Type": "text/plain"})
+    return json.load(urllib.request.urlopen(r, timeout=120))
+k = os.environ["SUPABASE_DB_PASSWORD"]
+l = post({"admin": "list", "key": k})
+for t in l.get("v", []): print("%-32s %d" % (t["name"], t["rows"]))
+def kind(x):
+    if x is None: return "null"
+    if isinstance(x, bool): return "bool"
+    if isinstance(x, (int, float)): return "num"
+    if isinstance(x, dict): return "date" if "$d" in x else "obj"
+    if x == "": return "empty"
+    return "str"
+def mask(s):
+    s = re.sub(r"\d", "#", str(s))
+    s = re.sub(r"[A-Z][A-Za-zÀ-ɏ.'-]+(,?\s+[A-Z][A-Za-zÀ-ɏ.'-]+)+", "<NAME>", s)
+    return s[:160]
+print("\n== Tasks ==")
+v = post({"admin": "export", "key": k, "sheet": "Tasks"}).get("v", [])
+if v:
+    head = v[0]; print("header:", head); rows = v[1:]
+    print("rows:", len(rows), "row lengths:", dict(collections.Counter(len(r) for r in rows)))
+    for i, h in enumerate(head):
+        print("  %-18s %s" % (h, dict(collections.Counter(kind(r[i] if i < len(r) else None) for r in rows))))
+    H = {h: i for i, h in enumerate(head)}
+    g = lambda r, n: r[H[n]] if n in H and H[n] < len(r) else None
+    ids = [g(r, "ID") for r in rows]
+    print("ID samples (masked shape):", [re.sub(r"[0-9A-F]", "x", str(x)) + ":" + kind(x) for x in ids[:5]])
+    sids = set(str(x) for x in ids); tids = set(ids)
+    par = [g(r, "PARENT ID") for r in rows if g(r, "PARENT ID") not in ("", None)]
+    print("with PARENT ID:", len(par), "parent found (as text):", sum(1 for p in par if str(p) in sids), "parent found (exact):", sum(1 for p in par if p in tids))
+    print("STATUS:", dict(collections.Counter(str(g(r, "STATUS")) for r in rows)))
+    print("TEAM ROLE:", dict(collections.Counter(str(g(r, "TEAM ROLE")) for r in rows)))
+    print("dup IDs:", len(ids) - len(set(str(x) for x in ids)))
+print("\n== Error Log (last 60, masked) ==")
+e = post({"admin": "export", "key": k, "sheet": "Error Log"}).get("v", [])
+for r in e[-60:]:
+    st = r[0]; st = st if not isinstance(st, dict) else st.get("$d")
+    print(mask(st), "|", r[1] if len(r) > 1 else "", "|", r[3] if len(r) > 3 else "", "|", mask(r[4] if len(r) > 4 else ""))
