@@ -195,3 +195,11 @@ if "tz3" in TXT.split():
             ok = tuple(h for h in range(-14, 15) if (pv is None or t + h * 3600000 >= pv - 60000) and (nx is None or t + h * 3600000 <= nx + 60000))
             hist[ok if len(ok) < 6 else ("wide", len(ok))] += 1
         print("tz3", name, hist.most_common(6))
+
+if "nf" in TXT.split():
+    e = post({"admin": "export", "key": k, "sheet": "Error Log"}).get("v", [])
+    print("\nerror log header", e[0] if e else None, "rows", len(e))
+    for r in e[-400:]:
+        t = " | ".join(str(x) for x in r[:4])
+        if "SLOW" in t: continue
+        print(" ", ts(r[0]), "|", " | ".join(mask(x)[:120] for x in r[1:4]))
