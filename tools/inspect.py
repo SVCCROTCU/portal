@@ -215,3 +215,15 @@ if "mail" in TXT.split():
         if isinstance(x, dict): return _dt.datetime.utcfromtimestamp(x["$d"] / 1000 + 8 * 3600).strftime("%Y-%m-%d")
         return str(x)[:10]
     print(" email log status by day (last 3 days):", dict(Counter((day(r[0]), str(r[j]) if j is not None else "?") for r in e[1:] if day(r[0]) >= "2026-12-11")))
+
+if "mail2" in TXT.split():
+    from collections import Counter
+    import datetime as _dt
+    e = post({"admin": "export", "key": k, "sheet": "Email Log"}).get("v") or []
+    H = [str(x).upper() for x in e[0]]; j = next(i for i, h in enumerate(H) if "STATUS" in h); nt = next((i for i, h in enumerate(H) if "NOTE" in h or "ERROR" in h or "DETAIL" in h), None)
+    def when(x):
+        if isinstance(x, dict): return _dt.datetime.utcfromtimestamp(x["$d"] / 1000 + 8 * 3600).strftime("%Y-%m-%d %H")
+        return str(x)[:13]
+    print("\nemail log columns:", H)
+    print(" today by hour/status:", sorted(Counter((when(r[0]), str(r[j])) for r in e[1:] if when(r[0]) >= "2026-12-13").items()))
+    if nt is not None: print(" failed reasons today:", dict(Counter(mask(r[nt])[:90] for r in e[1:] if when(r[0]) >= "2026-12-13" and str(r[j]) == "FAILED")))
