@@ -99,3 +99,6 @@ if "units" in TXT:
     print("\nunits (active cadets, not dropped): statuses", dict(st))
     for key in sorted(co): print(" COMPANY", key, co[key], "OVER" if key[1] not in ("HQ", "COCC") and co[key] > 111 else "")
     for key in sorted(pl): print(" PLATOON", key, "all", pl[key], "| hardcopy/active", hc[key], "| with account", acct[key], "| F", plg[key + ("FEMALE",)], "M", plg[key + ("MALE",)], "OVER" if key[1] not in ("HQ", "COCC") and pl[key] > 37 else "")
+
+if "tds" in TXT:
+    print("\nTD Schedule:"); [print(" ", r[:3]) for r in (post({"admin": "export", "key": k, "sheet": "TD Schedule"}).get("v") or [])[:8]]
