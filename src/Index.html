@@ -165,7 +165,7 @@ td{font-variant-numeric:tabular-nums}
 .rxb{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:2px 10px;font-size:14px;cursor:pointer;margin:6px 4px 0 0;box-shadow:none;min-height:0}
 .rxb.on{border-color:var(--acc);background:rgba(143,192,110,.22)}
 .rxb small{color:var(--mut)}
-.bdg{display:inline-flex;gap:4px;align-items:center;border:1px solid #d4a017;background:rgba(212,160,23,.14);border-radius:999px;padding:3px 10px;margin:2px 4px 2px 0;font-size:13px}.bdg small{color:var(--mut)}.bdgr{margin:4px 0}
+.bdgx{display:inline-flex;gap:4px;align-items:center;border:1px solid #d4a017;background:rgba(212,160,23,.14);border-radius:999px;padding:3px 10px;margin:2px 4px 2px 0;font-size:13px}.bdgx small{color:var(--mut)}.bdgr{margin:4px 0}
 /* portal pop-ups (instead of the browser's "says" boxes) */
 .askm{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:10000;padding:16px}
 .askm .askb{max-width:480px;width:100%;margin:0;box-shadow:0 12px 40px rgba(0,0,0,.45)}
@@ -1338,7 +1338,7 @@ function calCard(host,full){if(!host)return;api("calendarInfo",TOKEN).then(funct
   if(d.canEdit){$("hda").onclick=function(){api("holidayAdd",TOKEN,$("hdd").value,$("hdn").value,"School / other holiday").then(function(r){if(!r.ok){$("hdm").className="msg no";$("hdm").textContent=r.msg;return}calCard(host)}).catch(bad)};document.querySelectorAll("[data-hd]").forEach(function(b){b.onclick=function(){var v=b.dataset.hd.split("|");if(cfm("Remove this holiday?"))api("holidayDel",TOKEN,v[0],v.slice(1).join("|")).then(function(){calCard(host)}).catch(bad)}})}
   }).catch(function(){})}
 // ---- badges (given after each term ends) and the monthly leaderboard (VIE, Dec 14) ----
-function bdgChip(b){return'<span class="bdg" title="'+esc(b.detail)+'">'+b.icon+" <b>"+esc(b.name)+"</b> <small>"+esc(b.term)+"</small></span>"}
+function bdgChip(b){return'<span class="bdgx" title="'+esc(b.detail)+'">'+b.icon+" <b>"+esc(b.name)+"</b> <small>"+esc(b.term)+"</small></span>"}
 function badgeCard(el,sn){if(!el)return;api("cadetBadges",TOKEN,sn||"").then(function(r){var B=r.badges||[];el.innerHTML='<div class="card"><h2>My Badges</h2>'+(B.length?'<div>'+B.map(function(b){return'<div class="bdgr">'+bdgChip(b)+' <small class="note">'+esc(b.detail)+"</small></div>"}).join("")+"</div>":'<p class="note">No badges yet. Badges are given after '+(r.semester?"the semester":"each term (Prelim, Midterm, Final)")+" ends: Perfect Attendance, Top Merits in your company, and Quiz Streak (passed every quiz).</p>")+"</div>"}).catch(function(){el.innerHTML=""})}
 function lbCard(el,month){if(!el)return;el.innerHTML='<div class="card"><p class="note">Loading...</p></div>';api("leaderboard",TOKEN,month||"").then(function(r){
   if(!r.month){el.innerHTML='<div class="card"><h2>Leaderboard</h2><p class="note">No Training Day has been held yet.</p></div>';return}
