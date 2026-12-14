@@ -1652,6 +1652,7 @@ function cadetRecord(token, raw) {
   try { o.special = specMine_(ss, sn); } catch (e) { o.special = []; }
   o.terms = g.terms; o.finalReady = g.finalReady; o.finalGrade = g.finalGrade; o.remark = g.remark;
   var low = []; g.terms.forEach(function (t) { if (t.done && t.grade < 75) low.push(t.name + ' ' + t.grade); }); o.concerns = low;
+  try { o.badges = badgesAll_(ss)[sn] || []; } catch (e2) { o.badges = []; }
   return o;
 }
 function aptList(token, td, sc) {
@@ -1915,7 +1916,7 @@ function annOut_(a) { return { id: a.ID, on: tsx_(a.TIMESTAMP), type: a.TYPE, sc
 // Dashboard overview for a cadet: published announcements for them. Shout-outs have their own page (shoutWall).
 function overview(token) {
   var w = who_(token), ss = w.ss, u = w.u;
-  var rdA = annIdsRead_(ss, String(u.sn).toUpperCase()), suM = suMap_(ss, String(u.sn).toUpperCase()), anns = objs_(sh_(ss, 'Announcements', ANN_HEAD), ANN_HEAD).filter(function (a) { return annSeen_(a, u); }).reverse().slice(0, 15).map(function (a) { var o = annOut_(a); o.read = !!rdA[a.ID]; o.su = suOut_(suM[a.ID]); return o; });
+  var rdA = annIdsRead_(ss, String(u.sn).toUpperCase()), suM = suMap_(ss, String(u.sn).toUpperCase()), ntM = annNtMap_(ss, u.sn), anns = objs_(sh_(ss, 'Announcements', ANN_HEAD), ANN_HEAD).filter(function (a) { return annSeen_(a, u); }).reverse().slice(0, 15).map(function (a) { var o = annOut_(a); o.read = !!rdA[a.ID]; o.su = suOut_(suM[a.ID]); return annNtAdd_(o, ntM); });
   var cc = u.COMPANY, cb = u.BATTALION, cp = u.PLATOON;
   if (isCocc_(u)) { var ld = String(u['COCC LEADS'] || '').split('/').map(function (x) { return x.trim().toUpperCase(); }); if (!COMP2B_) { COMP2B_ = {}; Object.keys(UNITS).forEach(function (b2) { UNITS[b2].forEach(function (c2) { COMP2B_[c2] = b2; }); }); } if (ld[0] && COMP2B_[ld[0]]) { cc = ld[0]; cb = COMP2B_[ld[0]]; cp = ''; } }
   return { announcements: anns, inCharge: cc ? (inCharge_(ss)[cc] || []) : [], chain: chain_(ss, cb, cc, cp) };
@@ -2052,7 +2053,7 @@ function listAnnouncements(token) {
   var w = need_(token), u = w.u; var all = objs_(sh_(w.ss, 'Announcements', ANN_HEAD), ANN_HEAD).reverse();
   if (!u.admin) all = all.filter(function (a) { return String(a.BY).indexOf('(' + u.sn + ')') >= 0 || (u.role === 'STAFF' && u.staff && a['BY ROLE'] === 'OFFICER' && a.TYPE === 'UNIT'); });
   all.sort(function (x, y) { return (annCanReview_(y, u) ? 1 : 0) - (annCanReview_(x, u) ? 1 : 0); }); // the ones waiting for my approval first
-  var suM = suMap_(w.ss, ''); return all.slice(0, 150).map(function (a) { var o = annOut_(a); o.canReview = annCanReview_(a, u); o.su = suOut_(suM[a.ID]); return o; });
+  var suM = suMap_(w.ss, ''), ntM = annNtMap_(w.ss, u.sn); return all.slice(0, 150).map(function (a) { var o = annOut_(a); o.canReview = annCanReview_(a, u); o.su = suOut_(suM[a.ID]); return annNtAdd_(o, ntM); });
 }
 function reviewAnnouncement(token, id, action) {
   var w = need_(token), u = w.u, s = sh_(w.ss, 'Announcements', ANN_HEAD), rows = objs_(s, ANN_HEAD), a = rows.filter(function (x) { return x.ID === id; })[0];
@@ -2352,11 +2353,75 @@ function enrollSummary(token) {
   S.courses = Object.keys(by).sort().map(function (k) { return by[k]; });
   return S;
 }
-function activityLog(token, type) {
-  var w = need_(token); if (!w.u.approver) throw new Error('Admin only.');
-  var al = sh_(w.ss, 'Activity Log', ['TIMESTAMP', 'TYPE', 'BY', 'DETAIL']), last = al.getLastRow(), from = Math.max(2, last - (type ? 4000 : 800) + 1);   // only the newest rows are read: a log of tens of thousands of rows must not slow the page
-  var v = last < 2 ? [] : al.getRange(from, 1, last - from + 1, 4).getValues();
-  return v.filter(function (r) { return !type || r[1] === type; }).slice(-400).reverse().map(function (r) { return { on: tsx_(r[0]), type: r[1], by: r[2], detail: r[3] }; });
+// Audit log (VIE, Dec 14): who changed what and when. Search by type, by words (a name, a Student Number, a TD) and by date. Only the newest 20,000 rows are searched.
+function activityLog(token, type, opt) {
+  var w = need_(token); if (!w.u.approver) throw new Error('Admin only.'); opt = opt || {};
+  var q = String(opt.q || '').trim().toUpperCase(), d1 = dOk_(String(opt.from || '')) ? String(opt.from) : '', d2 = dOk_(String(opt.to || '')) ? String(opt.to) : '', deep = !!(type || q || d1 || d2);
+  var al = sh_(w.ss, 'Activity Log', ['TIMESTAMP', 'TYPE', 'BY', 'DETAIL']), last = al.getLastRow(), from = Math.max(2, last - (deep ? 20000 : 800) + 1);   // only the newest rows are read: a log of tens of thousands of rows must not slow the page
+  var v = last < 2 ? [] : al.getRange(from, 1, last - from + 1, 4).getValues(), out = [];
+  for (var i = v.length - 1; i >= 0 && out.length < 500; i--) { var r = v[i]; if (type && r[1] !== type) continue; var on = tsx_(r[0]), dd = String(on).slice(0, 10);
+    if (d1 && dd < d1) continue; if (d2 && dd > d2) continue; if (q && (String(r[2]) + ' ' + String(r[3]) + ' ' + String(r[1])).toUpperCase().indexOf(q) < 0) continue;
+    out.push({ on: on, type: r[1], by: r[2], detail: r[3] }); }
+  if (!opt.types) return out;
+  var T = {}; v.forEach(function (r) { if (r[1]) T[r[1]] = 1; }); return { rows: out, types: Object.keys(T).sort(), searched: v.length };
+}
+// =====================================================================
+// Badges and the monthly leaderboard (VIE, Dec 14)
+// =====================================================================
+// Badges are given only AFTER a term ends (the day after its last TD). Rules:
+//   PERFECT ATTENDANCE: PRESENT at every TD of the term (BADGE_LATE_OK = a LATE still counts); an absence, a make-up or a TD before becoming official loses it.
+//   TOP MERITS: the 3 cadets with the most merit points in each company for the term (ties at 3rd place included; at least 1 point).
+//   QUIZ STREAK: passed every quiz of the term (at least 2 quizzes; passing = BADGE_QUIZ_PASS of the items).
+// BADGE_SEMESTER = true gives them only once, after the Final term, for the whole semester.
+var BADGE_LATE_OK = false, BADGE_SEMESTER = false, BADGE_QUIZ_PASS = 0.75, BADGE_TOP_N = 3;
+var BADGE_INFO = { PERFECT: { name: 'Perfect Attendance', icon: '🎖️' }, MERIT: { name: 'Top Merits', icon: '🏅' }, QUIZ: { name: 'Quiz Streak', icon: '🔥' } };
+function badgesAll_(ss) {
+  var cc = CacheService.getScriptCache(), hit = cc.get('BADGES'); if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  var c = ctx_(ss), te = c.te || [5, 10, 15], out = {}, per = [];
+  if (BADGE_SEMESTER) per.push({ name: 'Semester', f: 0, en: te[2], terms: TERMS.slice() }); else for (var t = 0; t < 3; t++) per.push({ name: TERMS[t], f: t ? te[t - 1] : 0, en: te[t], terms: [TERMS[t]] });
+  var L = cadets_(ss, true).filter(function (r) { return r.COMPANY && r.COMPANY !== 'COCC' && !isCocc_(r); });
+  per.forEach(function (P) {
+    var last = c.tds[P.en - 1]; if (!last || !(last < c.today)) return;   // the term is not over yet
+    var give = function (sn, k, detail) { (out[sn] = out[sn] || []).push({ term: P.name, badge: k, name: BADGE_INFO[k].name, icon: BADGE_INFO[k].icon, detail: detail }); }, mer = {};
+    L.forEach(function (r) {
+      var sn = r['STUDENT NUMBER'], a = c.att[sn] || [], g = null; try { g = calc_(c, sn); } catch (e) { g = null; } if (!g || g.dropped) return;
+      var ok = true, n = 0; for (var i = P.f; i < P.en; i++) { if (!c.tds[i]) continue; n++; var x = a[i]; if (!(x === 'P' || (BADGE_LATE_OK && x === 'L'))) { ok = false; break; } }
+      if (ok && n) give(sn, 'PERFECT', 'Present at all ' + n + ' Training Days');
+      var m = 0; (c.apt[sn] || []).forEach(function (e) { if (e.type === 'MERIT' && e.td > P.f && e.td <= P.en) m += Number(e.pts) || 0; }); if (m > 0) (mer[r.COMPANY] = mer[r.COMPANY] || []).push({ sn: sn, m: m });
+      var qs = (c.qz[sn] || []).filter(function (q) { return q.type === 'QUIZ' && P.terms.indexOf(q.term) >= 0 && q.total > 0; });
+      if (qs.length >= 2 && qs.every(function (q) { return q.score / q.total >= BADGE_QUIZ_PASS; })) give(sn, 'QUIZ', 'Passed all ' + qs.length + ' quizzes');
+    });
+    Object.keys(mer).forEach(function (co) { var M = mer[co].sort(function (x, y) { return y.m - x.m; }), cut = M[Math.min(BADGE_TOP_N, M.length) - 1].m;
+      M.forEach(function (x, i) { if (x.m >= cut) give(x.sn, 'MERIT', '#' + (M.filter(function (y) { return y.m > x.m; }).length + 1) + ' in ' + co + ' Company (' + r2_(x.m) + ' merit points)'); }); });
+  });
+  try { cc.put('BADGES', JSON.stringify(out), 600); } catch (e2) {} return out;
+}
+// the badges of one cadet: the cadet themself, or Training Staff / Admin / Cadet Officers
+function cadetBadges(token, sn) {
+  var w = who_(token), u = w.u; sn = String(sn || u.sn).toUpperCase();
+  if (sn !== String(u.sn).toUpperCase() && !(u.staff || u.admin || u.role === 'OFFICER')) throw new Error('Not allowed.');
+  var p = person_(w.ss, sn), key = p && p['STUDENT NUMBER'] ? p['STUDENT NUMBER'] : sn;
+  return { ok: true, badges: badgesAll_(w.ss)[key] || [], semester: BADGE_SEMESTER };
+}
+// Monthly leaderboard: companies and platoons ranked by attendance rate (present, late or make-up out of the TDs held that month)
+// and by merit points per cadet (merits minus demerits, divided by the number of cadets). Everybody who is logged in can see it.
+function leaderboard(token, month) {
+  var w = who_(token), ss = w.ss, cc = CacheService.getScriptCache(), tds = tds_(ss), td0 = today_(), months = [];
+  tds.forEach(function (d) { if (d && d <= td0 && months.indexOf(d.slice(0, 7)) < 0) months.push(d.slice(0, 7)); }); months.sort();
+  month = String(month || ''); if (months.indexOf(month) < 0) month = months[months.length - 1] || '';
+  if (!month) return { ok: true, months: [], month: '', companies: [], platoons: [], tds: [] };
+  var ck = 'LB|' + month, hit = cc.get(ck); if (hit) { try { var o0 = JSON.parse(hit); o0.months = months; return o0; } catch (e) {} }
+  var idx = []; tds.forEach(function (d, i) { if (d && d.slice(0, 7) === month && d <= td0) idx.push(i); });
+  var c = ctx_(ss), U = {}, unit = function (k, label, co) { return U[k] = U[k] || { key: k, label: label, company: co, cadets: 0, pres: 0, held: 0, mer: 0, dem: 0 }; };
+  cadets_(ss, true).forEach(function (r) {
+    if (!r.COMPANY || r.COMPANY === 'COCC' || isCocc_(r)) return; var sn = r['STUDENT NUMBER'], a = c.att[sn] || [], A = [unit('C|' + r.COMPANY, r.COMPANY + ' Company', r.COMPANY)]; if (r.PLATOON) A.push(unit('P|' + r.COMPANY + '|' + r.PLATOON, r.COMPANY + ' / ' + r.PLATOON + ' Platoon', r.COMPANY));
+    var pr = 0, hd = 0; idx.forEach(function (i) { var x = String(a[i] || ''); if (x === 'P' || x === 'L' || x === 'M') { pr++; hd++; } else if (x === 'A') hd++; });
+    var me = 0, de = 0; (c.apt[sn] || []).forEach(function (e) { if (idx.indexOf(e.td - 1) < 0) return; if (e.type === 'MERIT') me += Number(e.pts) || 0; else de += Number(e.pts) || 0; });
+    A.forEach(function (u) { u.cadets++; u.pres += pr; u.held += hd; u.mer += me; u.dem += de; });
+  });
+  var fin = function (pre) { return Object.keys(U).filter(function (k) { return k.indexOf(pre) === 0; }).map(function (k) { var u = U[k]; return { label: u.label, company: u.company, cadets: u.cadets, att: u.held ? r2_(u.pres / u.held * 100) : null, merits: r2_(u.mer), demerits: r2_(u.dem), net: u.cadets ? r2_((u.mer - u.dem) / u.cadets) : 0 }; }); };
+  var o = { ok: true, month: month, tds: idx.map(function (i) { return { td: i + 1, date: tds[i] }; }), companies: fin('C|'), platoons: fin('P|'), on: stamp_() };
+  try { cc.put(ck, JSON.stringify(o), 600); } catch (e2) {} o.months = months; return o;
 }
 // ---------- roster & summary ----------
 function roster(token, sc) {
@@ -3050,15 +3115,15 @@ function adminSaveCadet(token, sn, f, status) {
   if ((b !== p.BATTALION || co !== p.COMPANY || pl !== p.PLATOON) && !p['DROP TYPE'] && full_(counts_(w.ss, String(p['STUDENT NUMBER']).toUpperCase(), (p.STATUS === 'ACTIVE' || p['HARD COPY'] === 'SUBMITTED') ? 'hc' : false), b, co, pl, String(p.GENDER || '').toUpperCase())) return { ok: false, msg: co + ' Company ' + pl + ' Platoon is already full (' + (co === 'HQ' ? (HQ_CAP[pl] || '') : PLATOON_CAP) + ' cadets). Choose another platoon.' }; // a unit change from here may not push a platoon over its limit
   var g0 = String(p.GENDER || '').toUpperCase(), g = f.GENDER != null && String(f.GENDER).trim() ? String(f.GENDER).trim().toUpperCase() : g0; if (g !== g0 && g !== 'MALE' && g !== 'FEMALE') return { ok: false, msg: 'Gender must be MALE or FEMALE.' };
   if (g === 'FEMALE' && co !== 'HQ' && co !== 'COCC' && pl !== '3RD') return { ok: false, msg: 'Female cadets are always in the 3RD platoon. Choose the 3RD platoon (or HQ) too.' };
-  var a = w.ss.getSheetByName('AER'), ch = [];
-  if (g !== g0) { setv_(a, p._row, AH, 'GENDER', g); ch.push('GENDER'); }
-  REC_FIELDS.forEach(function (h) { if (f[h] == null) return; var v = String(f[h]).trim().slice(0, 120); if (h === 'CONTACT NR' || h === 'BENEFICIARY CONTACT') { var mv = mob_(v); if (v && !mv) return; v = mv; } if (h === 'COURSE') v = course_(v); if (v !== String(p[h])) { setv_(a, p._row, AH, h, v); ch.push(h); } });
-  if (f.DOB != null && String(f.DOB).trim() !== '') { var nd = dobNorm_(f.DOB); if (!/^\d{4}-\d{2}-\d{2}$/.test(nd) || nd < '1950-01-01' || nd > today_()) return { ok: false, msg: 'Please enter a valid date of birth.' }; if (nd !== dobNorm_(p.DOB)) { setDob_(a, p._row, nd); ch.push('DOB'); } }
+  var a = w.ss.getSheetByName('AER'), ch = [], dt = [], bl = function (x) { x = String(x == null ? '' : x); return x === '' ? '(blank)' : x; }; // dt: what changed, old > new, for the audit log
+  if (g !== g0) { setv_(a, p._row, AH, 'GENDER', g); ch.push('GENDER'); dt.push('GENDER: ' + bl(g0) + ' > ' + g); }
+  REC_FIELDS.forEach(function (h) { if (f[h] == null) return; var v = String(f[h]).trim().slice(0, 120); if (h === 'CONTACT NR' || h === 'BENEFICIARY CONTACT') { var mv = mob_(v); if (v && !mv) return; v = mv; } if (h === 'COURSE') v = course_(v); if (v !== String(p[h])) { setv_(a, p._row, AH, h, v); ch.push(h); dt.push(h + ': ' + bl(p[h]) + ' > ' + bl(v)); } });
+  if (f.DOB != null && String(f.DOB).trim() !== '') { var nd = dobNorm_(f.DOB); if (!/^\d{4}-\d{2}-\d{2}$/.test(nd) || nd < '1950-01-01' || nd > today_()) return { ok: false, msg: 'Please enter a valid date of birth.' }; if (nd !== dobNorm_(p.DOB)) { setDob_(a, p._row, nd); ch.push('DOB'); dt.push('DOB: ' + bl(dobNorm_(p.DOB)) + ' > ' + nd); } }
   if (b === 'COCC') { if (String(p.COCC || '').toUpperCase() !== 'YES') { setv_(a, p._row, AH, 'COCC', 'YES'); ch.push('COCC'); } } else { if (p.BATTALION === 'COCC' && p.COCC === 'YES') { setv_(a, p._row, AH, 'COCC', ''); setv_(a, p._row, AH, 'COCC LEADS', ''); ch.push('COCC'); } } // COCC follows the unit
-  if (status === 'ACTIVE' && p.STATUS !== 'ACTIVE') { setv_(a, p._row, AH, 'STATUS', 'ACTIVE'); if (!p['OFFICIAL ON']) setv_(a, p._row, AH, 'OFFICIAL ON', today_()); ch.push('STATUS'); }
-  else if (status === 'NOT ACTIVE' && p.STATUS === 'ACTIVE') { setv_(a, p._row, AH, 'STATUS', 'PENDING: ADMIN HOLD'); ch.push('STATUS'); }
+  if (status === 'ACTIVE' && p.STATUS !== 'ACTIVE') { setv_(a, p._row, AH, 'STATUS', 'ACTIVE'); if (!p['OFFICIAL ON']) setv_(a, p._row, AH, 'OFFICIAL ON', today_()); ch.push('STATUS'); dt.push('STATUS: ' + bl(p.STATUS) + ' > ACTIVE'); }
+  else if (status === 'NOT ACTIVE' && p.STATUS === 'ACTIVE') { setv_(a, p._row, AH, 'STATUS', 'PENDING: ADMIN HOLD'); ch.push('STATUS'); dt.push('STATUS: ACTIVE > PENDING: ADMIN HOLD'); }
   if (ch.length && (ch.indexOf('BATTALION') >= 0 || ch.indexOf('COMPANY') >= 0 || ch.indexOf('PLATOON') >= 0)) { var s = w.ss.getSheetByName('ATTENDANCE'), v = vals_(s); for (var i = 0; i < v.length; i++) if (String(v[i][0]) === p['STUDENT NUMBER']) { s.getRange(i + 2, 3, 1, 3).setValues([[b, co, pl]]); break; } }
-  if (ch.length) log_(w.ss, 'ADMIN EDIT', w.u.name, 'Cadet ' + p.NAME + ' (' + p['STUDENT NUMBER'] + '): ' + ch.join(', ')); return { ok: true, changed: ch.length };
+  if (ch.length) log_(w.ss, 'ADMIN EDIT', w.u.name, 'Cadet ' + p.NAME + ' (' + p['STUDENT NUMBER'] + '): ' + (dt.length ? dt.join('; ') + (ch.indexOf('COCC') >= 0 ? '; COCC' : '') : ch.join(', '))); return { ok: true, changed: ch.length };
 }
 // Training Staff in charge of each company: { 'ALPHA': ['SGT SANTOS, MARK S', ...] } (only approved Training Staff who were assigned a company by the Admin)
 function inChargeReset_() { try { CacheService.getScriptCache().remove('INCH'); } catch (e) {} }
@@ -4101,17 +4166,56 @@ function badgesOf_(w, fresh) {
 function annReaders(token, id) {
   var w = who_(token), u = w.u, ss = w.ss; id = String(id || ''); var isB = id.charAt(0) === 'B' && id.length > 1 && !objs_(sh_(ss, 'Announcements', ANN_HEAD), ANN_HEAD).some(function (a) { return a.ID === id; }), a = null;
   if (isB) { if (!u.admin) throw new Error('Admin only.'); } else { a = objs_(sh_(ss, 'Announcements', ANN_HEAD), ANN_HEAD).filter(function (x) { return x.ID === id; })[0]; if (!a) return { ok: false, msg: 'Not found.' }; if (!u.staff && String(a.BY).indexOf('(' + u.sn + ')') < 0) throw new Error('Not allowed.'); }
-  var people = [], add = function (sn, name, kind) { people.push({ sn: String(sn).toUpperCase(), name: name, kind: kind }); };
-  cadets_(ss, true).forEach(function (r) { if (isB || annSeen_(a, r)) add(r['STUDENT NUMBER'], r.NAME, 'Cadet'); });
-  officers_(ss).forEach(function (r) { if (isB || annSeen_(a, { BATTALION: r.BATTALION, COMPANY: r.COMPANY, PLATOON: '' })) add(r['STUDENT NUMBER'], r.NAME, 'Cadet Officer'); });
-  tseStaff_(ss).forEach(function (r) { add(r.USERNAME, r.NAME, 'Training Staff'); });
+  var people = [], add = function (sn, name, kind, unit) { people.push({ sn: String(sn).toUpperCase(), name: name, kind: kind, unit: unit || '' }); };
+  cadets_(ss, true).forEach(function (r) { if (isB || annSeen_(a, r)) add(r['STUDENT NUMBER'], r.NAME, 'Cadet', [r.COMPANY, r.PLATOON].filter(String).join(' / ')); });
+  officers_(ss).forEach(function (r) { if (isB || annSeen_(a, { BATTALION: r.BATTALION, COMPANY: r.COMPANY, PLATOON: '' })) add(r['STUDENT NUMBER'], r.NAME, 'Cadet Officer', r.COMPANY || ''); });
+  tseStaff_(ss).forEach(function (r) { add(r.USERNAME, r.NAME, 'Training Staff', ''); });
   var reads = {}; vals_(sh_(ss, 'Ann Reads', ['ID', 'SN', 'NAME', 'ON'])).forEach(function (r) { if (String(r[0]) === id) reads[String(r[1]).toUpperCase()] = tsx_(r[3]); });
   var opens = {}; vals_(sh_(ss, 'Mail Opens', ['ID', 'SN', 'ON'])).forEach(function (r) { if (String(r[0]) === id) opens[String(r[1]).toUpperCase()] = 1; });
   // counts only (no names): how many of the Cadets, Cadet Officers and Training Staff have seen it
-  var G = {}; ['Cadet', 'Cadet Officer', 'Training Staff'].forEach(function (k) { G[k] = { kind: k, total: 0, read: 0, maybe: 0 }; });
-  people.forEach(function (p) { var g = G[p.kind] || (G[p.kind] = { kind: p.kind, total: 0, read: 0, maybe: 0 }); g.total++; if (reads[p.sn]) g.read++; else if (opens[p.sn]) g.maybe++; });
-  var gs = Object.keys(G).map(function (k) { return G[k]; }).filter(function (g) { return g.total; }), tot = 0, rd = 0, mb = 0; gs.forEach(function (g) { tot += g.total; rd += g.read; mb += g.maybe; });
-  return { ok: true, total: tot, readCount: rd, groups: gs, maybeOpened: mb };
+  var nt = {}; annNtRows_(ss).forEach(function (r) { if (String(r[0]) === id) nt[String(r[1]).toUpperCase()] = { on: r[3] ? tsx_(r[3]) : '', rx: String(r[4] || '') }; });
+  // VIE (Dec 14): Seen = it was on the person's screen; Noted = the person tapped Noted. The names are listed for the Training Staff / Admin / the writer.
+  var G = {}; ['Cadet', 'Cadet Officer', 'Training Staff'].forEach(function (k) { G[k] = { kind: k, total: 0, read: 0, noted: 0, maybe: 0 }; });
+  people.forEach(function (p) { var g = G[p.kind] || (G[p.kind] = { kind: p.kind, total: 0, read: 0, noted: 0, maybe: 0 }), n = nt[p.sn]; g.total++; if (n && n.on) g.noted++; if (reads[p.sn] || (n && n.on)) g.read++; else if (opens[p.sn]) g.maybe++; });
+  var gs = Object.keys(G).map(function (k) { return G[k]; }).filter(function (g) { return g.total; }), tot = 0, rd = 0, mb = 0, nd = 0; gs.forEach(function (g) { tot += g.total; rd += g.read; mb += g.maybe; nd += g.noted; });
+  var list = people.map(function (p) { var n = nt[p.sn] || {}; return { name: p.name, kind: p.kind, unit: p.unit, seen: reads[p.sn] || (n.on ? n.on : ''), noted: n.on || '', rx: n.rx || '' }; }).sort(function (x, y) { return (x.name < y.name ? -1 : x.name > y.name ? 1 : 0); });
+  var rxc = {}; Object.keys(nt).forEach(function (k) { if (nt[k].rx) rxc[nt[k].rx] = (rxc[nt[k].rx] || 0) + 1; });
+  return { ok: true, total: tot, readCount: rd, notedCount: nd, groups: gs, maybeOpened: mb, people: list, rx: rxc };
+}
+// ---- "Noted" and reactions on announcements (VIE, Dec 14). One row per person per announcement: NOTED ON is set when the person taps Noted; REACTION is one of SHR_OK (tap again to remove).
+// "Seen" (Ann Reads) is still set by itself when the announcement is on the person's screen; Noted is the person's own confirmation.
+var ANN_NT_HEAD = ['ID', 'SN', 'NAME', 'NOTED ON', 'REACTION', 'REACTED ON'];
+function annNtRows_(ss) { var s = ss.getSheetByName('Ann Noted'); return s ? vals_(s) : []; }
+function annNtMap_(ss, me) { // id -> { c: {emoji: count}, mine: '', noted: bool, nc: count noted }
+  var m = {}; me = String(me || '').toUpperCase();
+  annNtRows_(ss).forEach(function (r) { var id = String(r[0]); if (!id) return; var o = m[id] = m[id] || { c: {}, mine: '', noted: false, nc: 0 }, mine = String(r[1]).toUpperCase() === me;
+    if (r[3]) { o.nc++; if (mine) o.noted = true; } if (r[4]) { o.c[r[4]] = (o.c[r[4]] || 0) + 1; if (mine) o.mine = String(r[4]); } });
+  return m;
+}
+function annNtAdd_(o, m) { var x = m[o.id] || { c: {}, mine: '', noted: false, nc: 0 }; o.rx = x.c; o.mine = x.mine; o.noted = x.noted; o.notedN = x.nc; return o; }
+function annMayTouch_(w, id) { // the person can see this announcement (or it is the active emergency broadcast)
+  var u = w.u; if (id.charAt(0) === 'B') { var b = activeBroadcast_(w.ss); if (b && 'B' + b.ID === id) return true; }
+  var a = objs_(sh_(w.ss, 'Announcements', ANN_HEAD), ANN_HEAD).filter(function (x) { return x.ID === id; })[0]; if (!a || a.STATUS !== 'PUBLISHED') return false;
+  if (u.staff || u.admin || String(a.BY).indexOf('(' + u.sn + ')') >= 0) return true;
+  if (u.role === 'OFFICER') return annVisible_(w.ss, u).some(function (x) { return x.ID === id; });
+  return annSeen_(a, u);
+}
+function annNtSet_(w, id, col, val) { // col: 'NOTED' or 'REACTION'
+  var me = String(w.u.sn).toUpperCase(), s = sh_(w.ss, 'Ann Noted', ANN_NT_HEAD), v = vals_(s), at = -1;
+  for (var i = 0; i < v.length; i++) if (String(v[i][0]) === id && String(v[i][1]).toUpperCase() === me) { at = i; break; }
+  if (at < 0) { var row = [id, me, w.u.name, '', '', '']; if (col === 'NOTED') row[3] = stamp_(); else if (val) { row[4] = val; row[5] = stamp_(); } if (row[3] || row[4]) s.appendRow(row); return; }
+  if (col === 'NOTED') { if (!v[at][3]) s.getRange(at + 2, 4).setValue(stamp_()); }
+  else s.getRange(at + 2, 5, 1, 2).setValues([[val || '', val ? stamp_() : '']]);
+}
+function annNoted(token, id) {
+  var w = who_(token); id = String(id || ''); if (!id) return { ok: false, msg: 'Not found.' }; if (!annMayTouch_(w, id)) return { ok: false, msg: 'This announcement is no longer posted.' };
+  annRead(token, id); annNtSet_(w, id, 'NOTED'); var o = annNtMap_(w.ss, w.u.sn)[id] || { c: {}, mine: '', nc: 0 }; return { ok: true, noted: true, notedN: o.nc };
+}
+function annReact(token, id, rx) {
+  var w = who_(token); id = String(id || ''); rx = String(rx || ''); if (SHR_OK.indexOf(rx) < 0) return { ok: false, msg: 'Unknown reaction.' };
+  if (!id || id.charAt(0) === 'B' || !annMayTouch_(w, id)) return { ok: false, msg: 'This announcement is no longer posted.' };
+  var cur = (annNtMap_(w.ss, w.u.sn)[id] || {}).mine || ''; annNtSet_(w, id, 'REACTION', cur === rx ? '' : rx);
+  var o = annNtMap_(w.ss, w.u.sn)[id] || { c: {}, mine: '' }; return { ok: true, c: o.c, mine: o.mine };
 }
 // ---- emergency broadcast: a red banner on every page + a bell message + as many emails as today's Gmail quota allows ----
 var BC_HEAD = ['ID', 'TIMESTAMP', 'TITLE', 'BODY', 'BY', 'ACTIVE', 'EMAILED', 'ENDED ON'];
@@ -4125,7 +4229,7 @@ function broadcastSend(token, title, body, email) {
     var url = ''; try { url = portalUrl_(); } catch (e1) {}
     var to = []; cadets_(ss, true).forEach(function (r) { if (r.EMAIL) to.push([r['STUDENT NUMBER'], r.NAME, r.EMAIL]); }); officers_(ss).forEach(function (r) { if (r.EMAIL) to.push([r['STUDENT NUMBER'], r.NAME, r.EMAIL]); }); tseStaff_(ss).forEach(function (r) { if (r.EMAIL) to.push([r.USERNAME, r.NAME, r.EMAIL]); });
     to.forEach(function (p) { try {   // over today's limit the email waits in the Mail Queue and goes out automatically
- var pxu = apiQ_('px=' + Utilities.base64EncodeWebSafe('B' + id + '|' + String(p[0]).toUpperCase())), px = pxu ? '<img src="' + pxu + '" width="1" height="1" style="display:none" alt="">' : ''; sendMail_({ to: p[2], name: UNIT, subject: UNIT + ': IMPORTANT - ' + title, htmlBody: mailShell_(p[1], '<p style="font-size:16px"><b>' + esc_(title) + '</b></p><p>' + esc_(body).replace(/\n/g, '<br>') + '</p>' + (url ? '<p><a href="' + url + '">Open the portal</a> and press "I have read this".</p>' : '') + px) }); sent++; } catch (e3) { skipped++; } });
+ var pxu = apiQ_('px=' + Utilities.base64EncodeWebSafe('B' + id + '|' + String(p[0]).toUpperCase())), px = pxu ? '<img src="' + pxu + '" width="1" height="1" style="display:none" alt="">' : ''; sendMail_({ to: p[2], name: UNIT, subject: UNIT + ': IMPORTANT - ' + title, htmlBody: mailShell_(p[1], '<p style="font-size:16px"><b>' + esc_(title) + '</b></p><p>' + esc_(body).replace(/\n/g, '<br>') + '</p>' + (url ? '<p><a href="' + url + '">Open the portal</a> and press "Noted".</p>' : '') + px) }); sent++; } catch (e3) { skipped++; } });
     s.getRange(s.getLastRow(), 7).setValue(sent);
   }
   try { var cc = CacheService.getScriptCache(); cadets_(ss, true).forEach(function (r) { cc.remove('BDG|' + String(r['STUDENT NUMBER']).toUpperCase()); }); } catch (e4) {}
@@ -4359,11 +4463,11 @@ function closeCadet(token, sn) {
   R.forEach(function (r) { setInq_(w.ss, r, 'CLOSED', ''); }); return { ok: true, count: R.length };
 }
 
-// Announcements published for a Cadet Officer (his / her company), with the "I have read this" flag
+// Announcements published for a Cadet Officer (his / her company), with the Seen / Noted flags and reactions
 function annInbox(token) {
   var w = who_(token), u = w.u; if (u.role !== 'OFFICER' && u.role !== 'STAFF') return []; var rd = annIdsRead_(w.ss, String(u.sn).toUpperCase());
-  var suM = suMap_(w.ss, String(u.sn).toUpperCase());
-  return annVisible_(w.ss, u).reverse().slice(0, 15).map(function (a) { var o = annOut_(a); o.read = !!rd[a.ID]; o.su = suOut_(suM[a.ID]); return o; });
+  var suM = suMap_(w.ss, String(u.sn).toUpperCase()), ntM = annNtMap_(w.ss, u.sn);
+  return annVisible_(w.ss, u).reverse().slice(0, 15).map(function (a) { var o = annOut_(a); o.read = !!rd[a.ID]; o.su = suOut_(suM[a.ID]); return annNtAdd_(o, ntM); });
 }
 
 // ---------- who handles a cadet (Battalion Commander, Company Commander, Training Staff NCO, Platoon Leader) and the Battalion Commander's view ----------
@@ -4559,7 +4663,7 @@ function speedTest() {
 
 // ---- Safety net: every function the page calls returns plain text for dates. Google Sheets turns text that looks like a date into a real Date; a Date in a reply makes the whole reply null on the page ("Cannot read properties of null"). ----
 acceptRegistrar = safeWrap_(acceptRegistrar); activityLog = safeWrap_(activityLog); addAptitude = safeWrap_(addAptitude); adminCadets = safeWrap_(readOnce_(adminCadets));
-adminSaveCadet = safeWrap_(adminSaveCadet); annRead = safeWrap_(annRead); aptList = safeWrap_(aptList); assignMP = safeWrap_(assignMP);
+adminSaveCadet = safeWrap_(adminSaveCadet); annRead = safeWrap_(annRead); leaderboard = safeWrap_(readOnce_(leaderboard)); cadetBadges = safeWrap_(readOnce_(cadetBadges)); annNoted = safeWrap_(annNoted); annReact = safeWrap_(annReact); aptList = safeWrap_(aptList); assignMP = safeWrap_(assignMP);
 attExport = safeWrap_(attExport); attImport = safeWrap_(attImport); backupNow = safeWrap_(backupNow); badges = safeWrap_(badges);
 broadcastEnd = safeWrap_(broadcastEnd); broadcastSend = safeWrap_(broadcastSend); cadetFollowUp = safeWrap_(cadetFollowUp); cadetLookup = safeWrap_(cadetLookup);
 calLink = safeWrap_(calLink); changePassword = safeWrap_(changePassword); closeCadet = safeWrap_(closeCadet); cmdSave = safeWrap_(cmdSave); ascSave = safeWrap_(ascSave);
