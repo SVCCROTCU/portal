@@ -1593,7 +1593,10 @@ function addAptitude(token, sn, td, code, entry, pts, type, sc) {
     if (!(td >= 1 && td <= 15)) return { ok: false, msg: 'Choose a TD.' };
     if (!(pts > 0 && pts <= 100)) return { ok: false, msg: 'Invalid points.' };
     type = type === 'MERIT' ? 'MERIT' : 'DEMERIT';
-    var s = ss.getSheetByName('APTITUDE LOG'), dup = vals_(s).filter(function (r) { return String(r[1]) === sn && Number(r[3]) === td && r[4] === type && String(r[5]) === String(code) && code !== 'OTHERS'; });
+    // SIMILAR OFFENSE codes (A8, B8, C9, D13 ...): the encoder must write what the similar offense was (VIE, Dec 14); it is saved in the entry after " - "
+    var cr = vals_(ss.getSheetByName('CODES')).filter(function (r) { return String(r[0]) === String(code) && String(r[1]) === type; })[0], sim = !!(cr && /similar in nature/i.test(String(cr[3])));
+    if (sim && !(String(entry || '').indexOf(String(cr[6]) + ' - ') === 0 && String(entry).length >= String(cr[6]).length + 6)) return { ok: false, msg: 'This is a SIMILAR OFFENSE code. Type what the cadet did (the similar offense) before saving.' };
+    var s = ss.getSheetByName('APTITUDE LOG'), dup = vals_(s).filter(function (r) { return String(r[1]) === sn && Number(r[3]) === td && r[4] === type && String(r[5]) === String(code) && code !== 'OTHERS' && !(sim && String(r[6]) !== String(entry)); });
     if (dup.length) return { ok: false, dup: true, msg: p.NAME + ' already has this ' + (type === 'MERIT' ? 'merit' : 'offense') + ' (' + code + ') on TD ' + td + '. Please select a different one.' };
     s.appendRow([stamp_(), sn, p.NAME, td, type, code, entry, pts, w.u.name]); log_(ss, 'APTITUDE', w.u.name, 'TD ' + td + ': ' + p.NAME + ' (' + sn + ') ' + entry);
     return { ok: true, msg: 'Saved: ' + p.NAME + ' - ' + entry };
@@ -1640,7 +1643,7 @@ function cadetRecord(token, raw) {
   var w = need_(token), ss = w.ss, u = w.u; if (!(u.staff || u.role === 'OFFICER')) return { ok: false, msg: 'Not allowed.' };
   var sn = snFrom_(raw); if (!sn) return { ok: false, msg: 'Could not read a Student Number.' };
   var p = person_(ss, sn); if (!p._row || p.ROLE !== 'CADET') return { ok: false, msg: sn + ' is not a registered cadet.' }; sn = p['STUDENT NUMBER'];
-  if (!scope_(w, {}, true)(p)) return { ok: false, msg: p.NAME + ' is not in your company / platoon.' };
+  if (u.role !== 'OFFICER' && !scope_(w, {}, true)(p)) return { ok: false, msg: p.NAME + ' is not in your company / platoon.' }; // every Cadet Officer may view any cadet's record (VIE, Dec 14)
   var o = { ok: true, sn: sn, name: p.NAME, unit: p.BATTALION + ' Battalion, ' + p.COMPANY + ' Company, ' + p.PLATOON + ' Platoon', course: p.COURSE, status: p.STATUS, ctype: p['CADET TYPE'] || '', sem1: p['1ST SEM GRADE'] || '', squad: p.SQUAD || '', drop: p['DROP TYPE'] || '', photo: '' };
   if (p.STATUS !== 'ACTIVE') return o;
   var c = ctx_(ss), g = calc_(c, sn), io = {}; vals_(ioSheet_(ss)).forEach(function (r) { if (String(r[1]).toUpperCase() === String(sn).toUpperCase()) io[Number(r[0])] = { tin: String(r[3] || ''), tout: String(r[5] || '') }; });
@@ -2357,10 +2360,11 @@ function activityLog(token, type) {
 }
 // ---------- roster & summary ----------
 function roster(token, sc) {
-  var w = need_(token), f = scope_(w, sc), c = ctx_(w.ss);
-  return cadets_(w.ss, false).filter(f).sort(function (a, b) { return a.NAME < b.NAME ? -1 : 1; }).map(function (r) {
-    var g = r.STATUS === 'ACTIVE' ? calc_(c, r['STUDENT NUMBER']) : null;
-    return { sn: r['STUDENT NUMBER'], name: r.NAME, course: course_(r.COURSE), unit: r.COMPANY + ' / ' + r.PLATOON, squad: r.SQUAD, sqRole: r['SQUAD ROLE'], leader: r['SQUAD LEADER'] === 'YES', status: r.STATUS, abs: g ? g.abs : '', dropped: g ? g.dropped : false, grade: g && g.finalReady && !g.dropped ? g.finalGrade : '' };
+  // VIE (Dec 14): the Roster lists the same cadets as Manage Cadet Records (dropped ones included), and every Cadet Officer sees all companies (View record of any cadet)
+  var w = need_(token), f = (w.u.role === 'OFFICER' && !w.u.full) ? function () { return true; } : scope_(w, sc), c = ctx_(w.ss);
+  return cadets_(w.ss, false, true).filter(f).sort(function (a, b) { return a.NAME < b.NAME ? -1 : 1; }).map(function (r) {
+    var g = null; try { g = r.STATUS === 'ACTIVE' ? calc_(c, r['STUDENT NUMBER']) : null; } catch (e) { g = null; }
+    return { sn: r['STUDENT NUMBER'], name: r.NAME, course: course_(r.COURSE), unit: r.COMPANY + ' / ' + r.PLATOON, squad: r.SQUAD, sqRole: r['SQUAD ROLE'], leader: r['SQUAD LEADER'] === 'YES', status: r.STATUS, abs: g ? g.abs : '', dropped: !!(g && g.dropped) || !!r['DROP TYPE'], dropType: r['DROP TYPE'] || '', grade: g && g.finalReady && !g.dropped ? g.finalGrade : '' };
   });
 }
 // Attendance summary: average per company and per TD (numbers and percentages).
