@@ -87,11 +87,16 @@ async function mailer(m: any, retry = false) {
   try { await job; } finally { mPending--; }
 }
 async function mailRetry() { // oldest first; stops at the first failure (Gmail still refusing)
-  const rows = await sql`select k, v from gs_kv where scope = 'MQ' order by k limit 25`; let sent = 0;
+  // Brevo free plan = 300 a day: waiting emails use at most RETRY_DAY of them, so new emails of the day still go out
+  const day = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), RETRY_DAY = Number(E('RETRY_DAY', '180'));
+  const [o] = await sql`select v from gs_kv where scope = 'M' and k = ${'RQ|' + day}`; const used = Number(o && o.v || 0);
+  const lim = Math.max(0, Math.min(12, RETRY_DAY - used));
+  const rows = lim ? await sql`select k, v from gs_kv where scope = 'MQ' order by k limit ${lim}` : []; let sent = 0;
   for (const r of rows) {
     try { await mailer(mailUnpack(r.v), true); } catch (_) { break; }
     await sql`delete from gs_kv where scope = 'MQ' and k = ${r.k}`; sent++;
   }
+  if (sent) await sql`insert into gs_kv (scope, k, v) values ('M', ${'RQ|' + day}, ${String(sent)}) on conflict (scope, k) do update set v = (coalesce(gs_kv.v, '0')::int + ${sent})::text`;
   const [{ n }] = await sql`select count(*)::int as n from gs_kv where scope = 'MQ'`;
   return { sent, waiting: n };
 }
