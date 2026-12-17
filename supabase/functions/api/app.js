@@ -4214,7 +4214,7 @@ function annNtMap_(ss, me) { // id -> { c: {emoji: count}, mine: '', noted: bool
 function annNtAdd_(o, m) { var x = m[o.id] || { c: {}, mine: '', noted: false, nc: 0 }; o.rx = x.c; o.mine = x.mine; o.noted = x.noted; o.notedN = x.nc; return o; }
 function annMayTouch_(w, id) { // the person can see this announcement (or it is the active emergency broadcast)
   var u = w.u; if (id.charAt(0) === 'B') { var b = activeBroadcast_(w.ss); if (b && 'B' + b.ID === id) return true; }
-  var a = objs_(sh_(w.ss, 'Announcements', ANN_HEAD), ANN_HEAD).filter(function (x) { return x.ID === id; })[0]; if (!a || a.STATUS !== 'PUBLISHED') return false;
+  var a = objs_(sh_(w.ss, 'Announcements', ANN_HEAD), ANN_HEAD).filter(function (x) { return String(x.ID) === id; })[0]; if (!a || a.STATUS !== 'PUBLISHED') return false;
   if (u.staff || u.admin || String(a.BY).indexOf('(' + u.sn + ')') >= 0) return true;
   if (u.role === 'OFFICER') return annVisible_(w.ss, u).some(function (x) { return x.ID === id; });
   return annSeen_(a, u);
