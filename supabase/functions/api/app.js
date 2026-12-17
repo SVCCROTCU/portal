@@ -2416,7 +2416,7 @@ function leaderboard(token, month) {
   tds.forEach(function (d) { if (d && d <= td0 && months.indexOf(d.slice(0, 7)) < 0) months.push(d.slice(0, 7)); }); months.sort();
   month = String(month || ''); if (months.indexOf(month) < 0) month = months[months.length - 1] || '';
   if (!month) return { ok: true, months: [], month: '', companies: [], platoons: [], tds: [] };
-  var ck = 'LB|' + month, hit = cc.get(ck); if (hit) { try { var o0 = JSON.parse(hit); o0.months = months; return o0; } catch (e) {} }
+  var ck = 'LB|' + month, hit = cc.get(ck); var me = { company: String(w.u.COMPANY || ''), platoon: String(w.u.PLATOON || '') }; if (hit) { try { var o0 = JSON.parse(hit); o0.months = months; o0.me = me; return o0; } catch (e) {} }
   var idx = []; tds.forEach(function (d, i) { if (d && d.slice(0, 7) === month && d <= td0) idx.push(i); });
   var c = ctx_(ss), U = {}, unit = function (k, label, co) { return U[k] = U[k] || { key: k, label: label, company: co, cadets: 0, pres: 0, held: 0, mer: 0, dem: 0 }; };
   cadets_(ss, true).forEach(function (r) {
@@ -2427,7 +2427,7 @@ function leaderboard(token, month) {
   });
   var fin = function (pre) { return Object.keys(U).filter(function (k) { return k.indexOf(pre) === 0; }).map(function (k) { var u = U[k]; return { label: u.label, company: u.company, cadets: u.cadets, att: u.held ? r2_(u.pres / u.held * 100) : null, merits: r2_(u.mer), demerits: r2_(u.dem), net: u.cadets ? r2_((u.mer - u.dem) / u.cadets) : 0 }; }); };
   var o = { ok: true, month: month, tds: idx.map(function (i) { return { td: i + 1, date: tds[i] }; }), companies: fin('C|'), platoons: fin('P|'), on: stamp_() };
-  try { cc.put(ck, JSON.stringify(o), 600); } catch (e2) {} o.months = months; return o;
+  try { cc.put(ck, JSON.stringify(o), 600); } catch (e2) {} o.months = months; o.me = me; return o;
 }
 // ---------- roster & summary ----------
 function roster(token, sc) {
