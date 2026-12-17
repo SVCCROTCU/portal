@@ -97,7 +97,9 @@ async function mailRetry() { // oldest first; stops at the first failure (Gmail 
 }
 async function mailer0(m: any) {
   if (!env.MAIL_OK) throw new Error('Gmail is not set (GMAIL_USER / GMAIL_APP_PASSWORD secrets missing).');
-  if (!tx) tx = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: E('GMAIL_USER'), pass: E('GMAIL_APP_PASSWORD') } });
+  // SMTP_HOST / SMTP_USER / SMTP_PASS (e.g. Brevo, port 587) take over from Gmail when set; the sender address stays GMAIL_USER
+  if (!tx) tx = E('SMTP_HOST') ? nodemailer.createTransport({ host: E('SMTP_HOST'), port: Number(E('SMTP_PORT', '587')), secure: E('SMTP_PORT', '587') === '465', auth: { user: E('SMTP_USER'), pass: E('SMTP_PASS') } })
+    : nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: E('GMAIL_USER'), pass: E('GMAIL_APP_PASSWORD') } });
   const att: any[] = [];
   for (const b of [].concat(m.attachments || [])) if (b) att.push({ filename: b.getName ? b.getName() || 'file' : 'file', content: b.bytes, contentType: b.type });
   for (const [cid, b] of Object.entries(m.inlineImages || {})) if (b) att.push({ filename: cid, content: (b as any).bytes, contentType: (b as any).type, cid });
