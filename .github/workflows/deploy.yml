@@ -51,6 +51,8 @@ jobs:
         env:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
         run: |
           OWNER=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')
           REPO=$(echo "${GITHUB_REPOSITORY#*/}" | tr 'A-Z' 'a-z')
@@ -59,6 +61,9 @@ jobs:
           CRON_KEY=$(printf '%s' "$SUPABASE_DB_PASSWORD-cron" | sha256sum | cut -c1-40)
           set -o pipefail
           supabase secrets set --yes --project-ref "$PROJECT_ID" PAGES_URL="$PAGES_URL" SETUP_KEY="$SUPABASE_DB_PASSWORD" CRON_KEY="$CRON_KEY" 2>&1 | tee -a /tmp/server.log
+          if [ -n "$SMTP_USER" ] && [ -n "$SMTP_PASS" ]; then
+            supabase secrets set --yes --project-ref "$PROJECT_ID" SMTP_HOST="smtp-relay.brevo.com" SMTP_PORT="587" SMTP_USER="$SMTP_USER" SMTP_PASS="$SMTP_PASS" 2>&1 | tee -a /tmp/server.log
+          fi
           if [ -n "$GMAIL_USER" ] && [ -n "$GMAIL_APP_PASSWORD" ]; then
             supabase secrets set --yes --project-ref "$PROJECT_ID" GMAIL_USER="$GMAIL_USER" GMAIL_APP_PASSWORD="$GMAIL_APP_PASSWORD" 2>&1 | tee -a /tmp/server.log
           fi
