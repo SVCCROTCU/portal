@@ -374,7 +374,7 @@ function resetPassword(token, sn) { // Admin: e-mail the person a link to create
   try { sendMail_({ to: a.EMAIL, name: UNIT, subject: UNIT + ': Create a new password', htmlBody: mailShell_(a.NAME, '<p>The Admin sent you a link to create a <b>new password</b>. The link works once and expires in 1 hour.</p><p><a href="' + url + '" style="background:#1f3a2e;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block">Create my new password</a></p><p>If you did not ask for this, you can ignore this email.</p>') }); }
   catch (e) { // the daily email limit is used up (or the email failed): the Admin gets the link to give personally
     CacheService.getScriptCache().put('RP|' + tk, sn, 3600); log_(w.ss, 'PASSWORD', w.u.name, 'Reset link for ' + sn + ' shown to the Admin (email not sent: ' + String(e && e.message || e).slice(0, 80) + ')');
-    return { ok: true, link: url, msg: 'The email could not be sent (the daily email limit may be used up). Copy this link and give it to ' + (a.NAME || sn) + ' personally (Messenger or text). It works once, for 1 hour.' };
+    return { ok: true, link: url, msg: 'The email could not be sent (the daily email limit may be used up). Copy this link and give it to ' + (nmFmt_(a.NAME) || sn) + ' personally (Messenger or text). It works once, for 1 hour.' };
   }
   CacheService.getScriptCache().put('RP|' + tk, sn, 3600); log_(w.ss, 'PASSWORD', w.u.name, 'Reset link emailed to ' + sn);
   var em = String(a.EMAIL), at = em.indexOf('@'); return { ok: true, msg: 'A link to create a new password was sent to ' + em.slice(0, 2) + '***' + em.slice(at) + ' (works for 1 hour).' };
@@ -1143,7 +1143,7 @@ function confirmHardCopy(token, sn, req) {
   if (needMed && !(req && req.med)) return { ok: false, msg: 'Office Personnel must also submit a Medical Certificate.' };
   if (!req || !req.info || !req.form || !req.record || !req.grade || !req.sched || !req.env) return { ok: false, msg: 'All six requirements must be complete: Cadet Information Sheet, ROTC Registration Form, Cadet Record Card, 1st Semester Grade Card, Photocopy of Class Schedule and Green Expanding Envelope (Long).' };
   var p = person_(ss, sn); if (!p._row || p.ROLE !== 'CADET') return { ok: false, msg: 'Cadet not found.' };
-  if (!acct_(ss, String(p['STUDENT NUMBER']).toUpperCase())) return { ok: false, msg: p.NAME + ' has not completed the online registration yet.' };
+  if (!acct_(ss, String(p['STUDENT NUMBER']).toUpperCase())) return { ok: false, msg: nmFmt_(p.NAME) + ' has not completed the online registration yet.' };
   var a = ss.getSheetByName('AER');
   setv_(a, p._row, AH, 'HARD COPY', 'SUBMITTED'); setv_(a, p._row, AH, 'HARD COPY BY', w.u.name); setv_(a, p._row, AH, 'HARD COPY ON', stamp_());
   setv_(a, p._row, AH, 'REQUIREMENTS', 'CADET INFORMATION SHEET, ROTC REGISTRATION FORM, CADET RECORD CARD, ' + (p['CADET TYPE'] === 'TRANSFEREE' ? 'ROTC 1ST SEMESTER / MS 1 GRADE (OR 1ST SEMESTER CARD FROM PREVIOUS SCHOOL)' : '1ST SEMESTER GRADE CARD') + ', PHOTOCOPY OF CLASS SCHEDULE, GREEN EXPANDING ENVELOPE (LONG)' + (needMed ? ', MEDICAL CERTIFICATE' : '') + ' (COMPLETE)');
@@ -1247,7 +1247,7 @@ function mailHead_() {
   return '<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;background:#3b5a2a;color:#fff"><tr><td style="padding:10px 0 10px 16px;width:56px;vertical-align:middle"><img src="cid:svcc-logo" width="48" height="48" alt="" style="display:block;border:0"></td><td style="padding:10px 16px 10px 12px;vertical-align:middle;color:#fff"><small style="letter-spacing:.5px">DEPARTMENT OF MILITARY SCIENCE AND TACTICS</small><br><b>' + esc_(UNIT_FULL) + '</b><br><small>' + esc_(SEM_LABEL) + '</small></td></tr></table>';
 }
 function mailShell_(name, inner, note) {
-  return '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #d5d9cd;border-radius:10px;overflow:hidden">' + mailHead_() + '<div style="padding:16px;color:#1d2419;line-height:1.5"><p>Dear <b>' + esc_(name) + '</b>,</p>' + inner + '<p style="margin-top:16px">-' + UNIT + ' Admin</p>' + (note ? '<div style="background:#f2f4ee;border-left:4px solid #3b5a2a;border-radius:6px;padding:10px 12px;font-size:13px;margin:10px 0">' + note + '</div>' : '') + '<p style="color:#667060;font-size:12px">This is an automated message from the ' + esc_(UNIT) + ' portal.</p></div></div>';
+  return '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #d5d9cd;border-radius:10px;overflow:hidden">' + mailHead_() + '<div style="padding:16px;color:#1d2419;line-height:1.5"><p>Dear <b>' + esc_(nmFmt_(name)) + '</b>,</p>' + inner + '<p style="margin-top:16px">-' + UNIT + ' Admin</p>' + (note ? '<div style="background:#f2f4ee;border-left:4px solid #3b5a2a;border-radius:6px;padding:10px 12px;font-size:13px;margin:10px 0">' + note + '</div>' : '') + '<p style="color:#667060;font-size:12px">This is an automated message from the ' + esc_(UNIT) + ' portal.</p></div></div>';
 }
 
 // ---------- term boundaries (adjustable) ----------
@@ -1319,9 +1319,33 @@ function tdB_(ss) { try { var s = ss.getSheetByName('TD Schedule'); if (!s || s.
 function td1End_(ss, tds) { var b = tdB_(ss); return b && (!tds[0] || b > tds[0]) ? b : tds[0]; }
 function tdTodayAny_(ss, tds) { var t = today_(), i = (tds || tds_(ss)).indexOf(t); if (i === 0 || (i < 0 && tdB_(ss) === t)) return 1; return i + 1; }   // today's TD number (TD 1 on either of its two dates)
 function attRow_(ss, sn, name, b, co, p) {
-  var s = ss.getSheetByName('ATTENDANCE'), n = s.getLastRow();   // only the Student Number column is read (the whole sheet used to be read for every scan)
-  if (n >= 2) { var col = s.getRange(2, 1, n - 1, 1).getValues(); for (var i = 0; i < col.length; i++) if (String(col[i][0]) === sn) return i + 2; }
-  s.appendRow([sn, name, b, co, p].concat(new Array(15).fill(''))); return s.getLastRow();
+  var s = ss.getSheetByName('ATTENDANCE'), n = s.getLastRow(), k = normSn_(sn);   // only the Student Number column is read (the whole sheet used to be read for every scan)
+  if (n >= 2) { var col = s.getRange(2, 1, n - 1, 1).getValues(); for (var i = 0; i < col.length; i++) if (normSn_(col[i][0]) === k) return i + 2; }   // compared as text: a Student Number saved as a number (2312345) is the same cadet (it used to add a new line at every mark, Dec 19)
+  s.appendRow([String(sn), name, b, co, p].concat(new Array(15).fill(''))); return s.getLastRow();
+}
+// The same cadet on more than one line of the ATTENDANCE tab (Student Number saved once as a number, once as text): the lines are joined into one.
+// For each TD: the mark set by hand (Time In-Out note "Set to X by") wins, else the latest Present / Late / Makeup, else Absent. Runs before absences are filled in.
+function attDedupe_(ss) {
+  var s = ss.getSheetByName('ATTENDANCE'); if (!s) return false; var v = vals_(s), g = {}, dup = false;
+  v.forEach(function (r, i) { var k = normSn_(r[0]); if (!String(r[0]).trim()) return; if (g[k]) { g[k].push(i); dup = true; } else g[k] = [i]; });
+  if (!dup) return false;
+  var aer = {}; cadets_(ss, false, true).forEach(function (r) { aer[normSn_(r['STUDENT NUMBER'])] = String(r['STUDENT NUMBER']); });
+  var note = {}; vals_(ioSheet_(ss)).forEach(function (r) { var m = /^Set to ([PLAM]) by/.exec(String(r[7] || '')); if (m) note[Number(r[0]) + '|' + normSn_(r[1])] = m[1]; });
+  var del = [];
+  Object.keys(g).forEach(function (k) {
+    var ix = g[k]; if (ix.length < 2) return;
+    var keep = ix[0], out = v[keep].slice(0, 20); while (out.length < 20) out.push('');
+    out[0] = aer[k] || String(v[keep][0]); ix.forEach(function (i) { if (String(v[i][1] || '').trim()) out[1] = v[i][1]; if (String(v[i][3] || '').trim()) { out[2] = v[i][2]; out[3] = v[i][3]; out[4] = v[i][4]; } });
+    for (var td = 1; td <= 15; td++) {
+      var c = 4 + td, best = '', anyA = false, oth = '';
+      ix.forEach(function (i) { var x = String(v[i][c] || '').trim(); if (/^[PLM]$/.test(x)) best = x; else if (x === 'A') anyA = true; else if (x) oth = x; });
+      out[c] = note[td + '|' + k] || best || (anyA ? 'A' : oth);
+    }
+    s.getRange(keep + 2, 1, 1, 20).setValues([out]); ix.slice(1).forEach(function (i) { del.push(i + 2); });
+  });
+  del.sort(function (a, b) { return b - a; }).forEach(function (r) { delRow_(s, r); });
+  try { log_(ss, 'ATTENDANCE', 'SYSTEM', 'Joined ' + del.length + ' extra attendance line(s) of the same cadet'); } catch (e) {}
+  return true;
 }
 // Same person registered twice with a different Student Number: same last name + first name (+ date of birth when both have one). Dropped records are left out.
 function dupKey_(ln, gn) { return normName_(ln) + '|' + normName_(gn); }
@@ -1376,7 +1400,7 @@ function mergeDupCadet(token, wrongSn, keepSn) {
     delRow_(a, W._row);
     try { var cc = CacheService.getScriptCache(); cc.removeAll(['PR|' + normSn_(wrongSn), 'PR|' + normSn_(keepSn), 'AC|' + wrongSn, 'AC|' + keepSn, 'MM', 'SD']); } catch (e) {}
     log_(ss, 'RECORD', w.u.name, 'Duplicate record ' + wrongSn + ' (' + W.NAME + ') merged into ' + keepSn + (moved.length ? ': moved ' + moved.join(', ') : '') + '. A copy is in the Deleted Records tab.');
-    return { ok: true, msg: W.NAME + ': ' + wrongSn + ' was merged into ' + keepSn + '.' + (moved.length ? ' Moved: ' + moved.join(', ') + '.' : '') + (accMsg ? ' ' + accMsg : ''), moved: moved };
+    return { ok: true, msg: nmFmt_(W.NAME) + ': ' + wrongSn + ' was merged into ' + keepSn + '.' + (moved.length ? ' Moved: ' + moved.join(', ') + '.' : '') + (accMsg ? ' ' + accMsg : ''), moved: moved };
   } finally { lock.releaseLock(); }
 }
 function cadets_(ss, officialOnly, withDropped) {
@@ -1430,9 +1454,9 @@ function markAttendance(token, raw, td, sc, status, at) {
   var p = person_(ss, sn), offSpec = !!(p._row && p.ROLE === 'OFFICER' && SPEC_NAMES[td]);
   if (!offSpec) {
     if (!p._row || p.ROLE !== 'CADET') return { ok: false, msg: sn + ' is not a registered cadet.' }; sn = p['STUDENT NUMBER'];
-    if (!scope_(w, sc, true)(p)) return { ok: false, msg: p.NAME + ' is not in the company you are showing (' + p.COMPANY + ' / ' + p.PLATOON + '). Change "Showing" above if you are helping another company.' };
-    if (p['DROP TYPE']) return { ok: false, msg: p.NAME + ' is marked ' + p['DROP TYPE'] + (p['DROPPED ON'] ? ' since ' + String(p['DROPPED ON']).slice(0, 10) : '') + '. No attendance or absence is recorded for this cadet.' };
-    if (p.STATUS !== 'ACTIVE' && !(/^PENDING:/.test(p.STATUS) && !/ADMIN HOLD/.test(p.STATUS))) return { ok: false, msg: p.NAME + (p.STATUS === 'PENDING: ADMIN HOLD' ? ' is on hold (set by the Admin). Please see the Admin.' : ' has not registered online yet (' + p.STATUS + '). Ask the cadet to register first.') };   // PENDING: REGISTRAR / HARD COPY = registered online, still waiting for the registrar list or the hard copy: the scan is kept and counts once the cadet is enrolled
+    if (!scope_(w, sc, true)(p)) return { ok: false, msg: nmFmt_(p.NAME) + ' is not in the company you are showing (' + p.COMPANY + ' / ' + p.PLATOON + '). Change "Showing" above if you are helping another company.' };
+    if (p['DROP TYPE']) return { ok: false, msg: nmFmt_(p.NAME) + ' is marked ' + p['DROP TYPE'] + (p['DROPPED ON'] ? ' since ' + String(p['DROPPED ON']).slice(0, 10) : '') + '. No attendance or absence is recorded for this cadet.' };
+    if (p.STATUS !== 'ACTIVE' && !(/^PENDING:/.test(p.STATUS) && !/ADMIN HOLD/.test(p.STATUS))) return { ok: false, msg: nmFmt_(p.NAME) + (p.STATUS === 'PENDING: ADMIN HOLD' ? ' is on hold (set by the Admin). Please see the Admin.' : ' has not registered online yet (' + p.STATUS + '). Ask the cadet to register first.') };   // PENDING: REGISTRAR / HARD COPY = registered online, still waiting for the registrar list or the hard copy: the scan is kept and counts once the cadet is enrolled
   var pend = p.STATUS === 'ACTIVE' ? '' : ' (Not active yet: waiting for the registrar. The attendance is kept and counts once enrolled.)';
   }
   var lock = LockService.getScriptLock(); lock.waitLock(30000);
@@ -1447,29 +1471,29 @@ function markAttendance(token, raw, td, sc, status, at) {
     else if (status === 'P' || status === 'L' || status === 'A' || status === '') { // set by an officer: this settles the time-in / time-out of the cadet for this TD
       res = status; ioManual_(ss, td, sn, p.NAME, io, res, w.u.name);
     } else if (!isToday) { // encoding a TD of another day: one scan is enough
-      if (cur === 'P' || cur === 'L') return { ok: true, dup: true, name: p.NAME, sn: sn, result: cur, msg: p.NAME + ' is already recorded (' + (cur === 'L' ? 'LATE' : 'PRESENT') + ').' };
+      if (cur === 'P' || cur === 'L') return { ok: true, dup: true, name: p.NAME, sn: sn, result: cur, msg: nmFmt_(p.NAME) + ' is already recorded (' + (cur === 'L' ? 'LATE' : 'PRESENT') + ').' };
       res = 'P'; ioManual_(ss, td, sn, p.NAME, io, res, w.u.name);
     } else if (io && io.out) {
-      return { ok: true, dup: true, name: p.NAME, sn: sn, result: cur, msg: p.NAME + ': attendance is complete (IN ' + io.tin + ', OUT ' + io.out + ').' };
+      return { ok: true, dup: true, name: p.NAME, sn: sn, result: cur, msg: nmFmt_(p.NAME) + ': attendance is complete (IN ' + io.tin + ', OUT ' + io.out + ').' };
     } else if (io && io.tin && io.tin !== 'MANUAL') { // the cadet already timed in: this scan is the FINAL attendance (time-out)
       var gap = mins_(nowT) - mins_(io.tin);
-      if (gap < MIN_STAY_MIN) return { ok: true, dup: true, name: p.NAME, sn: sn, result: 'IN', msg: p.NAME + ' already timed in at ' + io.tin + '. The final scan (time-out) opens at ' + hhmm_(mins_(io.tin) + MIN_STAY_MIN) + '.' };
+      if (gap < MIN_STAY_MIN) return { ok: true, dup: true, name: p.NAME, sn: sn, result: 'IN', msg: nmFmt_(p.NAME) + ' already timed in at ' + io.tin + '. The final scan (time-out) opens at ' + hhmm_(mins_(io.tin) + MIN_STAY_MIN) + '.' };
       ioSet_(ss, io, { out: nowT, outBy: w.u.name });
       log_(ss, 'ATTENDANCE', w.u.name, 'TD ' + td + ': ' + p.NAME + ' (' + sn + ') TIME-OUT ' + nowT + (at ? ' (offline scan, synced later)' : ''));
       scanApp_(ss, [stamp_(), td, sn, p.NAME, 'OUT ' + nowT, w.u.name]);
-      return { ok: true, name: p.NAME, sn: sn, unit: p.COMPANY + ' / ' + p.PLATOON, result: 'OUT', msg: p.NAME + ': TIME-OUT recorded at ' + nowT + '. Attendance complete (' + (cur === 'L' ? 'LATE' : 'PRESENT') + ').' + pend };
+      return { ok: true, name: p.NAME, sn: sn, unit: p.COMPANY + ' / ' + p.PLATOON, result: 'OUT', msg: nmFmt_(p.NAME) + ': TIME-OUT recorded at ' + nowT + '. Attendance complete (' + (cur === 'L' ? 'LATE' : 'PRESENT') + ').' + pend };
     } else if (cur === 'P' || cur === 'L') {
-      return { ok: true, dup: true, name: p.NAME, sn: sn, result: cur, msg: p.NAME + ' is already recorded (' + (cur === 'L' ? 'LATE' : 'PRESENT') + ').' };
+      return { ok: true, dup: true, name: p.NAME, sn: sn, result: cur, msg: nmFmt_(p.NAME) + ' is already recorded (' + (cur === 'L' ? 'LATE' : 'PRESENT') + ').' };
     } else { // first scan of the day: INITIAL attendance (time-in)
       res = nowT > LATE_AFTER ? 'L' : 'P'; ioAdd_(ss, td, sn, p.NAME, nowT, w.u.name);
       cell.setValue(res); log_(ss, 'ATTENDANCE', w.u.name, 'TD ' + td + ': ' + p.NAME + ' (' + sn + ') TIME-IN ' + nowT + ' ' + res + (at ? ' (offline scan, synced later)' : ''));
       scanApp_(ss, [stamp_(), td, sn, p.NAME, 'IN ' + nowT + ' ' + res, w.u.name]);
-      return { ok: true, name: p.NAME, sn: sn, unit: p.COMPANY + ' / ' + p.PLATOON, result: 'IN', msg: p.NAME + ': TIME-IN recorded at ' + nowT + ' (' + (res === 'L' ? 'LATE' : 'PRESENT') + '). The cadet must scan again at the end (final attendance), or will be ABSENT.' + pend };
+      return { ok: true, name: p.NAME, sn: sn, unit: p.COMPANY + ' / ' + p.PLATOON, result: 'IN', msg: nmFmt_(p.NAME) + ': TIME-IN recorded at ' + nowT + ' (' + (res === 'L' ? 'LATE' : 'PRESENT') + '). The cadet must scan again at the end (final attendance), or will be ABSENT.' + pend };
     }
     cell.setValue(res); log_(ss, 'ATTENDANCE', w.u.name, 'TD ' + td + ': ' + p.NAME + ' (' + sn + ') ' + (cur || '-') + ' -> ' + (res || 'cleared'));
     scanApp_(ss, [stamp_(), td, sn, p.NAME, res || 'CLEARED', w.u.name]);
     if (res === 'A') { try { runNotices_(ss, 5, sn); } catch (e) {} } // the warning / dropped email goes out right away
-    return { ok: true, name: p.NAME, sn: sn, unit: p.COMPANY + ' / ' + p.PLATOON, result: res, msg: p.NAME + ': ' + (res === 'L' ? 'LATE' : res === 'P' ? 'PRESENT' : res === 'A' ? 'ABSENT' : 'cleared') };
+    return { ok: true, name: p.NAME, sn: sn, unit: p.COMPANY + ' / ' + p.PLATOON, result: res, msg: nmFmt_(p.NAME) + ': ' + (res === 'L' ? 'LATE' : res === 'P' ? 'PRESENT' : res === 'A' ? 'ABSENT' : 'cleared') };
   } finally { lock.releaseLock(); flushDefer_(); }
 }
 // ---- special TDs: orientation / special firing. One scan = present. Not counted anywhere (no absence, no grade, no drop notice). ----
@@ -1516,13 +1540,13 @@ function specMine_(ss, sn) { specLoad_(ss); sn = String(sn).toUpperCase(); var m
 function markSpecial_(w, p, td, status) {
   var ss = w.ss, s = specSheet_(ss), v = vals_(s), sn = p['STUDENT NUMBER'], idx = -1, nm = SPEC_NAMES[td], t = Utilities.formatDate(new Date(), TZ, 'HH:mm');
   for (var i = 0; i < v.length; i++) if (Number(v[i][0]) === td && String(v[i][2]).toUpperCase() === String(sn).toUpperCase()) { idx = i; break; }
-  if (status === '') { if (idx >= 0) delRow_(s, idx + 2); specMerit_(ss, p, td, false); return { ok: true, name: p.NAME, sn: sn, unit: p.COMPANY + ' / ' + p.PLATOON, result: '', msg: p.NAME + ': cleared (' + nm + ').' }; }
-  if (idx >= 0 && (status == null)) return { ok: true, dup: true, name: p.NAME, sn: sn, result: v[idx][7], msg: p.NAME + ' is already recorded for ' + nm + ' (' + v[idx][8] + ').' };
+  if (status === '') { if (idx >= 0) delRow_(s, idx + 2); specMerit_(ss, p, td, false); return { ok: true, name: p.NAME, sn: sn, unit: p.COMPANY + ' / ' + p.PLATOON, result: '', msg: nmFmt_(p.NAME) + ': cleared (' + nm + ').' }; }
+  if (idx >= 0 && (status == null)) return { ok: true, dup: true, name: p.NAME, sn: sn, result: v[idx][7], msg: nmFmt_(p.NAME) + ' is already recorded for ' + nm + ' (' + v[idx][8] + ').' };
   var res = status === 'A' ? 'A' : 'P', row = [td, nm, sn, p.NAME, p.BATTALION, p.COMPANY, p.PLATOON, res, t, w.u.name];
   if (idx >= 0) s.getRange(idx + 2, 1, 1, SPEC_HEAD.length).setValues([row]); else s.appendRow(row);
   specMerit_(ss, p, td, res === 'P');
   log_(ss, 'ATTENDANCE', w.u.name, nm + ' (special, not counted): ' + p.NAME + ' (' + sn + ') ' + res);
-  return { ok: true, name: p.NAME, sn: sn, unit: p.COMPANY + ' / ' + p.PLATOON, result: res, msg: p.NAME + ': ' + nm + ' ' + (res === 'A' ? 'ABSENT' : 'PRESENT') + ' at ' + t + ' (' + (res === 'P' && (SPEC_MERITS[td] == null ? SPEC_MERIT_DEFAULT : SPEC_MERITS[td]) > 0 ? '+' + (SPEC_MERITS[td] == null ? SPEC_MERIT_DEFAULT : SPEC_MERITS[td]) + ' merits' : 'recorded') + ')' };
+  return { ok: true, name: p.NAME, sn: sn, unit: p.COMPANY + ' / ' + p.PLATOON, result: res, msg: nmFmt_(p.NAME) + ': ' + nm + ' ' + (res === 'A' ? 'ABSENT' : 'PRESENT') + ' at ' + t + ' (' + (res === 'P' && (SPEC_MERITS[td] == null ? SPEC_MERIT_DEFAULT : SPEC_MERITS[td]) > 0 ? '+' + (SPEC_MERITS[td] == null ? SPEC_MERIT_DEFAULT : SPEC_MERITS[td]) + ' merits' : 'recorded') + ')' };
 }
 // ---- time-in / time-out records (sheet "Time In-Out") ----
 function mins_(t) { var x = String(t).split(':'); return (+x[0]) * 60 + (+x[1]); }
@@ -1544,10 +1568,15 @@ function ioManual_(ss, td, sn, name, io, res, by) { // an officer set P / L / A 
 }
 function attToday_(ss, td, f) {
   var s = ss.getSheetByName('ATTENDANCE'), out = [], offi = {};
-  cadets_(ss, true).forEach(function (r) { offi[r['STUDENT NUMBER']] = 1; });
-  var io = {}; vals_(ioSheet_(ss)).forEach(function (r) { if (Number(r[0]) === td) io[String(r[1]).toUpperCase()] = { tin: String(r[3] || ''), out: String(r[5] || '') }; });
-  var at = {}; // one line per cadet: the same Student Number twice in the ATTENDANCE tab (Ex. AY2026-123 and AY2026123) shows once, the line with a mark wins
-  vals_(s).forEach(function (r) { var o = { BATTALION: r[2], COMPANY: r[3], PLATOON: r[4] }; if (!offi[r[0]] || !f(o)) return; var k = normSn_(r[0]), x = io[String(r[0]).toUpperCase()] || {}, it = { sn: r[0], name: r[1], plat: r[4], code: String(r[4 + td]), tin: x.tin || '', tout: x.out || '' }; if (at[k] !== undefined) { var p = out[at[k]]; if (!p.code && it.code) out[at[k]] = it; return; } at[k] = out.length; out.push(it); });
+  cadets_(ss, true).forEach(function (r) { offi[normSn_(r['STUDENT NUMBER'])] = r; });
+  var io = {}; vals_(ioSheet_(ss)).forEach(function (r) { if (Number(r[0]) === td) io[normSn_(r[1])] = { tin: String(r[3] || ''), out: String(r[5] || '') }; });
+  var at = {}; // one line per cadet: the same Student Number twice in the ATTENDANCE tab shows once, the line with a mark wins
+  vals_(s).forEach(function (r) {
+    var k = normSn_(r[0]), c = offi[k]; if (!c) return;
+    var o = { BATTALION: c.BATTALION || r[2], COMPANY: c.COMPANY || r[3], PLATOON: c.PLATOON || r[4] }; if (!f(o)) return;   // the company / platoon of the enrollment record (the ATTENDANCE line can still have the old one after a unit change)
+    var x = io[k] || {}, it = { sn: c['STUDENT NUMBER'], name: c.NAME || r[1], plat: o.PLATOON, code: String(r[4 + td]), tin: x.tin || '', tout: x.out || '' };
+    if (at[k] !== undefined) { var p = out[at[k]]; if (!p.code && it.code) out[at[k]] = it; return; } at[k] = out.length; out.push(it);
+  });
   return out;
 }
 // Name search (merits / demerits): the cadets in the chosen Showing scope, name + Student Number only
@@ -1559,6 +1588,7 @@ function tdSheet(token, td, sc) {
 }
 // Marks everybody still blank as ABSENT for TDs whose date has passed (or the chosen TD when forced).
 function fillAbsent_(ss, force) {
+  attDedupe_(ss);
   var tds = tds_(ss), t = today_(), s = ss.getSheetByName('ATTENDANCE'), v = vals_(s), changed = false;
   if (!v.length) return false;
   var offi = {}; cadets_(ss, true).forEach(function (r) { offi[r['STUDENT NUMBER']] = String(r['OFFICIAL ON'] || '0000-00-00').slice(0, 10); });
@@ -1597,9 +1627,9 @@ function addAptitude(token, sn, td, code, entry, pts, type, sc) {
     var cr = vals_(ss.getSheetByName('CODES')).filter(function (r) { return String(r[0]) === String(code) && String(r[1]) === type; })[0], sim = !!(cr && /similar in nature/i.test(String(cr[3])));
     if (sim && !(String(entry || '').indexOf(String(cr[6]) + ' - ') === 0 && String(entry).length >= String(cr[6]).length + 6)) return { ok: false, msg: 'This is a SIMILAR OFFENSE code. Type what the cadet did (the similar offense) before saving.' };
     var s = ss.getSheetByName('APTITUDE LOG'), dup = vals_(s).filter(function (r) { return String(r[1]) === sn && Number(r[3]) === td && r[4] === type && String(r[5]) === String(code) && code !== 'OTHERS' && !(sim && String(r[6]) !== String(entry)); });
-    if (dup.length) return { ok: false, dup: true, msg: p.NAME + ' already has this ' + (type === 'MERIT' ? 'merit' : 'offense') + ' (' + code + ') on TD ' + td + '. Please select a different one.' };
+    if (dup.length) return { ok: false, dup: true, msg: nmFmt_(p.NAME) + ' already has this ' + (type === 'MERIT' ? 'merit' : 'offense') + ' (' + code + ') on TD ' + td + '. Please select a different one.' };
     s.appendRow([stamp_(), sn, p.NAME, td, type, code, entry, pts, w.u.name]); log_(ss, 'APTITUDE', w.u.name, 'TD ' + td + ': ' + p.NAME + ' (' + sn + ') ' + entry);
-    return { ok: true, msg: 'Saved: ' + p.NAME + ' - ' + entry };
+    return { ok: true, msg: 'Saved: ' + nmFmt_(p.NAME) + ' - ' + entry };
   } finally { lock.releaseLock(); }
 }
 // The same merit / demerit for a whole company or platoon (VIE, Dec 13). sns = null: returns the list (name, platoon, attendance mark on that TD) to tick.
@@ -1643,7 +1673,7 @@ function cadetRecord(token, raw) {
   var w = need_(token), ss = w.ss, u = w.u; if (!(u.staff || u.role === 'OFFICER')) return { ok: false, msg: 'Not allowed.' };
   var sn = snFrom_(raw); if (!sn) return { ok: false, msg: 'Could not read a Student Number.' };
   var p = person_(ss, sn); if (!p._row || p.ROLE !== 'CADET') return { ok: false, msg: sn + ' is not a registered cadet.' }; sn = p['STUDENT NUMBER'];
-  if (u.role !== 'OFFICER' && !scope_(w, {}, true)(p)) return { ok: false, msg: p.NAME + ' is not in your company / platoon.' }; // every Cadet Officer may view any cadet's record (VIE, Dec 14)
+  if (u.role !== 'OFFICER' && !scope_(w, {}, true)(p)) return { ok: false, msg: nmFmt_(p.NAME) + ' is not in your company / platoon.' }; // every Cadet Officer may view any cadet's record (VIE, Dec 14)
   var o = { ok: true, sn: sn, name: p.NAME, unit: p.BATTALION + ' Battalion, ' + p.COMPANY + ' Company, ' + p.PLATOON + ' Platoon', course: p.COURSE, status: p.STATUS, ctype: p['CADET TYPE'] || '', sem1: p['1ST SEM GRADE'] || '', squad: p.SQUAD || '', drop: p['DROP TYPE'] || '', photo: '' };
   if (p.STATUS !== 'ACTIVE') return o;
   var c = ctx_(ss), g = calc_(c, sn), io = {}; vals_(ioSheet_(ss)).forEach(function (r) { if (String(r[1]).toUpperCase() === String(sn).toUpperCase()) io[Number(r[0])] = { tin: String(r[3] || ''), tout: String(r[5] || '') }; });
@@ -2504,8 +2534,8 @@ function taskDelegate1_(token, parentId, officerSn, title, details, due) {
     var asg = today_(); if (!dOk_(due) || due < asg) return { ok: false, msg: 'Choose a due date (today or later).' }; if (P['DUE DATE'] && due > String(P['DUE DATE'])) return { ok: false, msg: 'The sub-task cannot be due after the main task (' + P['DUE DATE'] + ').' };
     var of = (relayChain_(u) ? assignPeople_(w.ss, u) : officers_(w.ss).concat(cadets_(w.ss, false).filter(isCocc_))).filter(function (r) { return String(r['STUDENT NUMBER']).toUpperCase() === officerSn; })[0]; if (!of || officerSn === u.sn) return { ok: false, msg: u.role === 'STAFF' ? 'The Training Staff reassign a task only to the Corps Commander / Corps Executive Officer. They pass it down to the other Cadet Officers.' : u.role === 'ADMIN' ? 'You can reassign only down the line: ' + (admRank_(u.pos) <= 1 ? 'the Admin Officer / Tactical Officer, ' : '') + 'a Training Staff or the Corps Commander / Corps Executive Officer.' : 'Choose another approved Cadet Officer or COCC cadet.' };
     if (!relayWide_(u) && !isCocc_(of)) return { ok: false, msg: 'You can reassign a task to COCC cadets only. Only the Corps Commander / Corps Executive Officer can reassign it to other Cadet Officers.' };
-    if (chainSn[officerSn]) return { ok: false, msg: of.NAME + ' already holds or gave this task, so it cannot be reassigned to him / her.' };
-    if (objs_(s, TASK_HEAD).some(function (x) { return String(x['PARENT ID']) === String(parentId) && String(x['OFFICER SN']).toUpperCase() === officerSn && String(x.TITLE).toLowerCase() === title.toLowerCase() && x.STATUS !== 'CANCELLED'; })) return { ok: false, dup: true, msg: 'Already submitted: this sub-task was already given to ' + of.NAME + '. It was not created again.' };
+    if (chainSn[officerSn]) return { ok: false, msg: nmFmt_(of.NAME) + ' already holds or gave this task, so it cannot be reassigned to him / her.' };
+    if (objs_(s, TASK_HEAD).some(function (x) { return String(x['PARENT ID']) === String(parentId) && String(x['OFFICER SN']).toUpperCase() === officerSn && String(x.TITLE).toLowerCase() === title.toLowerCase() && x.STATUS !== 'CANCELLED'; })) return { ok: false, dup: true, msg: 'Already submitted: this sub-task was already given to ' + nmFmt_(of.NAME) + '. It was not created again.' };
     s.appendRow([uid_(), stamp_(), byTag_(u), u.sn, officerSn, of.NAME, of.COMPANY, title, details, asg, due, 'ASSIGNED', 0, '', '', '', '', '', parentId]);
     log_(w.ss, 'TASK', u.name, 'Sub-task of "' + P.TITLE + '": ' + title + ' -> ' + of.NAME);
     notify_(w.ss, of['STUDENT NUMBER'] || officerSn, 'TASK', 'New sub-task from ' + u.name, title, 'tasks' + tref_(title));
@@ -2603,7 +2633,7 @@ function taskSave(token, id, officerSn, title, details, assigned, due) {
       notify_(w.ss, officerSn, 'TASK', 'Task updated', title, 'tasks' + tref_(title)); taskMail_(of.EMAIL, UNIT + ': Task updated - ' + title, of.NAME, '<p>Your task was <b>updated</b> by ' + esc_(u.name) + '.</p>' + taskBox_(title, details, byTag_(u), assigned, due)); return { ok: true };
     }
     var tdup = objs_(s, TASK_HEAD).filter(function (x) { return !x['PARENT ID'] && String(x['OFFICER SN']).toUpperCase() === officerSn && String(x.TITLE).toLowerCase() === title.toLowerCase() && String(x['DATE ASSIGNED'] || x.ASSIGNED).slice(0, 10) === String(assigned).slice(0, 10) && x.STATUS !== 'CANCELLED'; })[0];
-    if (tdup) return { ok: false, dup: true, msg: 'Already submitted: this task (' + title + ') was already given to ' + of.NAME + ' on ' + assigned + '. It was not created again.' };
+    if (tdup) return { ok: false, dup: true, msg: 'Already submitted: this task (' + title + ') was already given to ' + nmFmt_(of.NAME) + ' on ' + assigned + '. It was not created again.' };
     s.appendRow([uid_(), stamp_(), byTag_(u), u.sn, officerSn, of.NAME, of.COMPANY, title, details, assigned, due, 'ASSIGNED', 0, '', '', '', '', '']);
     log_(w.ss, 'TASK', u.name, 'Assigned task: ' + title + ' -> ' + of.NAME);
     notify_(w.ss, officerSn, 'TASK', 'New task from ' + u.name, title, 'tasks' + tref_(title)); var mailed = taskMail_(of.EMAIL, UNIT + ': New task - ' + title, of.NAME, '<p>You have been given a <b>new task</b> by ' + esc_(u.name) + '.</p>' + taskBox_(title, details, byTag_(u), assigned, due) + '<p>Open My Tasks to update your progress. When you are done, write your accomplishment and press Submit so the Training Staff can verify it.</p>'); return { ok: true, emailed: mailed };
@@ -2672,14 +2702,14 @@ function officerMark(token, raw, td, status, at, reason) {
     if (td > 15) { if (status === 'E') return { ok: false, msg: 'Excused is not used for special activities.' }; return markSpecial_(w, person_(ss, sn), td, status === 'L' ? 'P' : status); }
     var s = officerAtt_(ss), v = vals_(s), row = 0, cur = ''; v.forEach(function (r, i) { if (Number(r[0]) === td && String(r[1]).toUpperCase() === sn) { row = i + 2; cur = r[4]; } });
     var res; if (status === 'P' || status === 'L' || status === 'A' || status === 'E' || status === '') res = status;
-    else { if (cur === 'P' || cur === 'L') return { ok: true, dup: true, name: of.NAME, result: cur, msg: of.NAME + ' is already recorded (' + (cur === 'L' ? 'LATE' : 'PRESENT') + ').' }; var tds = tds_(ss); res = tds[td - 1] === (at ? at.d : today_()) && (at ? at.t : Utilities.formatDate(new Date(), TZ, 'HH:mm')) > LATE_AFTER ? 'L' : 'P'; }
-    reason = String(reason || '').trim().slice(0, 200); if (res === 'A' && !reason) return { ok: false, needReason: true, name: of.NAME, msg: of.NAME + ': type the reason for the absence (it is shown in the reports).' }; if (res !== 'A' && res !== 'E') reason = '';
+    else { if (cur === 'P' || cur === 'L') return { ok: true, dup: true, name: of.NAME, result: cur, msg: nmFmt_(of.NAME) + ' is already recorded (' + (cur === 'L' ? 'LATE' : 'PRESENT') + ').' }; var tds = tds_(ss); res = tds[td - 1] === (at ? at.d : today_()) && (at ? at.t : Utilities.formatDate(new Date(), TZ, 'HH:mm')) > LATE_AFTER ? 'L' : 'P'; }
+    reason = String(reason || '').trim().slice(0, 200); if (res === 'A' && !reason) return { ok: false, needReason: true, name: of.NAME, msg: nmFmt_(of.NAME) + ': type the reason for the absence (it is shown in the reports).' }; if (res !== 'A' && res !== 'E') reason = '';
     var by = w.u.name, meth = status === undefined || status === null ? 'QR' : 'MANUAL';
     if (res === '') { if (row) delRow_(s, row); }
     else if (row) s.getRange(row, 5, 1, 5).setValues([[res, by, meth, stamp_(), reason]]);
     else s.appendRow([td, sn, of.NAME, of.COMPANY, res, by, meth, stamp_(), reason]);
     log_(ss, 'OFFICER ATT', by, 'TD ' + td + ': ' + of.NAME + ' (' + sn + ') ' + (cur || '-') + ' -> ' + (res || 'cleared') + (reason ? ' (reason: ' + reason + ')' : ''));
-    return { ok: true, name: of.NAME, sn: sn, result: res, msg: of.NAME + ': ' + (res === 'L' ? 'LATE' : res === 'P' ? 'PRESENT' : res === 'A' ? 'ABSENT' : res === 'E' ? 'EXCUSED' : 'cleared') };
+    return { ok: true, name: of.NAME, sn: sn, result: res, msg: nmFmt_(of.NAME) + ': ' + (res === 'L' ? 'LATE' : res === 'P' ? 'PRESENT' : res === 'A' ? 'ABSENT' : res === 'E' ? 'EXCUSED' : 'cleared') };
   } finally { lock.releaseLock(); flushDefer_(); }
 }
 function officerSheet(token, td) {
@@ -3029,8 +3059,8 @@ function adminDropCadet(token, sn, mode, reason) {
   var p = person_(ss, String(sn || '').toUpperCase()); if (!p._row || p.ROLE !== 'CADET') return { ok: false, msg: 'Cadet not found.' };
   var a = ss.getSheetByName('AER'); fixHead_(a, AH); reason = String(reason || '').trim().slice(0, 150);
   if (mode === 'REINSTATE') {
-    if (!p['DROP TYPE']) return { ok: false, msg: p.NAME + ' is not dropped.' };
-    var un = normUnit_(p.BATTALION, p.COMPANY, p.PLATOON); if (unitOk_(un[0], un[1], un[2]) && full_(counts_(ss, p['STUDENT NUMBER']), un[0], un[1], un[2], String(p.GENDER || '').toUpperCase())) return { ok: false, msg: un[1] + ' / ' + un[2] + ' is already full. Move ' + p.NAME + ' to a platoon with a vacancy first (Edit record), then reinstate.' };
+    if (!p['DROP TYPE']) return { ok: false, msg: nmFmt_(p.NAME) + ' is not dropped.' };
+    var un = normUnit_(p.BATTALION, p.COMPANY, p.PLATOON); if (unitOk_(un[0], un[1], un[2]) && full_(counts_(ss, p['STUDENT NUMBER']), un[0], un[1], un[2], String(p.GENDER || '').toUpperCase())) return { ok: false, msg: un[1] + ' / ' + un[2] + ' is already full. Move ' + nmFmt_(p.NAME) + ' to a platoon with a vacancy first (Edit record), then reinstate.' };
     ['DROP TYPE', 'DROP REASON', 'DROPPED ON', 'DROPPED BY'].forEach(function (h) { setv_(a, p._row, AH, h, ''); }); var st = recomputeStatus_(ss, p._row);
     log_(ss, 'REINSTATE', w.u.name, p.NAME + ' (' + p['STUDENT NUMBER'] + ') reinstated. Status: ' + st); return { ok: true, status: st };
   }
@@ -3071,7 +3101,7 @@ function adminSaveCadet(token, sn, f, status) {
     }
   }
   else if (status === 'NOT ACTIVE' && p.STATUS === 'ACTIVE') { setv_(a, p._row, AH, 'STATUS', 'PENDING: ADMIN HOLD'); ch.push('STATUS'); }
-  if (ch.length && (ch.indexOf('BATTALION') >= 0 || ch.indexOf('COMPANY') >= 0 || ch.indexOf('PLATOON') >= 0)) { var s = w.ss.getSheetByName('ATTENDANCE'), v = vals_(s); for (var i = 0; i < v.length; i++) if (String(v[i][0]) === p['STUDENT NUMBER']) { s.getRange(i + 2, 3, 1, 3).setValues([[b, co, pl]]); break; } }
+  if (ch.length && (ch.indexOf('BATTALION') >= 0 || ch.indexOf('COMPANY') >= 0 || ch.indexOf('PLATOON') >= 0)) { var s = w.ss.getSheetByName('ATTENDANCE'), v = vals_(s); for (var i = 0; i < v.length; i++) if (normSn_(v[i][0]) === normSn_(p['STUDENT NUMBER'])) { s.getRange(i + 2, 3, 1, 3).setValues([[b, co, pl]]); break; } }
   if (ch.length) log_(w.ss, 'ADMIN EDIT', w.u.name, 'Cadet ' + p.NAME + ' (' + p['STUDENT NUMBER'] + '): ' + ch.join(', ')); return { ok: true, changed: ch.length };
 }
 // Training Staff in charge of each company: { 'ALPHA': ['SGT SANTOS, MARK S', ...] } (only approved Training Staff who were assigned a company by the Admin)
@@ -3137,7 +3167,7 @@ function squadList(token, sc) {
 function squadAssign(token, sn, squad, role) {
   var w = need_(token), ss = w.ss, p = person_(ss, String(sn || '').toUpperCase());
   if (!p._row || p.ROLE !== 'CADET') return { ok: false, msg: 'Cadet not found.' };
-  if (!scope_(w, {})(p)) return { ok: false, msg: p.NAME + ' is not in your company.' };
+  if (!scope_(w, {})(p)) return { ok: false, msg: nmFmt_(p.NAME) + ' is not in your company.' };
   squad = String(squad || '').replace(/[|]/g, '').replace(/\s+/g, ' ').trim().toUpperCase().replace(/^SQUAD\s*/, '').slice(0, 12);
   role = String(role === true ? 'SQUAD LEADER' : role || '').toUpperCase(); if (role && SQUAD_ROLES.indexOf(role) < 0) return { ok: false, msg: 'Unknown designation.' }; if (role === PSG) squad = PSG_SQ; else if (String(squad) === PSG_SQ) squad = ''; if (!squad) role = '';
   var leader = role === 'SQUAD LEADER';
@@ -3224,7 +3254,7 @@ function squadMailBody_(r) {
 function platoonLeaderSet(token, sn, yes) {
   var w = need_(token), ss = w.ss, p = person_(ss, String(sn || '').toUpperCase());
   if (!p._row || p.ROLE !== 'CADET') return { ok: false, msg: 'Cadet not found.' };
-  if (!scope_(w, {})(p)) return { ok: false, msg: p.NAME + ' is not in your company.' };
+  if (!scope_(w, {})(p)) return { ok: false, msg: nmFmt_(p.NAME) + ' is not in your company.' };
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     var a = ss.getSheetByName('AER'); fixHead_(a, AH);
@@ -3772,21 +3802,21 @@ function staffAttMark(token, raw, td, status, at, reason) {
     if (td > 15) { // special activity: counted as attendance, no merits for the staff
       var ps = specSheet_(ss), pv = vals_(ps), px = -1; pv.forEach(function (r, i) { if (Number(r[0]) === td && String(r[2]).toUpperCase() === sn) px = i; }); var nm2 = SPEC_NAMES[td], t2 = Utilities.formatDate(new Date(), TZ, 'HH:mm');
       if (status === 'E') return { ok: false, msg: 'Excused is not used for special activities.' };
-      if (status === '') { if (px >= 0) delRow_(ps, px + 2); return { ok: true, name: me.NAME, sn: sn, result: '', msg: me.NAME + ': cleared (' + nm2 + ').' }; }
-      if (px >= 0 && (status === undefined || status === null)) return { ok: true, dup: true, name: me.NAME, result: pv[px][7], msg: me.NAME + ' is already recorded for ' + nm2 + '.' };
+      if (status === '') { if (px >= 0) delRow_(ps, px + 2); return { ok: true, name: me.NAME, sn: sn, result: '', msg: nmFmt_(me.NAME) + ': cleared (' + nm2 + ').' }; }
+      if (px >= 0 && (status === undefined || status === null)) return { ok: true, dup: true, name: me.NAME, result: pv[px][7], msg: nmFmt_(me.NAME) + ' is already recorded for ' + nm2 + '.' };
       var rs = status === 'A' ? 'A' : 'P', rw = [td, nm2, sn, me.NAME, '', me._pos, '', rs, t2, w.u.name]; if (px >= 0) ps.getRange(px + 2, 1, 1, SPEC_HEAD.length).setValues([rw]); else ps.appendRow(rw);
-      log_(ss, 'STAFF ATT', w.u.name, nm2 + ' (special): ' + me.NAME + ' ' + rs); return { ok: true, name: me.NAME, sn: sn, result: rs, msg: me.NAME + ': ' + nm2 + ' ' + (rs === 'A' ? 'ABSENT' : 'PRESENT') };
+      log_(ss, 'STAFF ATT', w.u.name, nm2 + ' (special): ' + me.NAME + ' ' + rs); return { ok: true, name: me.NAME, sn: sn, result: rs, msg: nmFmt_(me.NAME) + ': ' + nm2 + ' ' + (rs === 'A' ? 'ABSENT' : 'PRESENT') };
     }
     var s = staffAtt_(ss), v = vals_(s), row = 0, cur = ''; v.forEach(function (r, i) { if (Number(r[0]) === td && String(r[1]).toUpperCase() === sn) { row = i + 2; cur = r[4]; } });
     var res; if (status === 'P' || status === 'L' || status === 'A' || status === 'E' || status === '') res = status;
-    else { if (cur === 'P' || cur === 'L') return { ok: true, dup: true, name: me.NAME, result: cur, msg: me.NAME + ' is already recorded (' + (cur === 'L' ? 'LATE' : 'PRESENT') + ').' }; var tds = tds_(ss); res = tds[td - 1] === (at ? at.d : today_()) && (at ? at.t : Utilities.formatDate(new Date(), TZ, 'HH:mm')) > LATE_AFTER ? 'L' : 'P'; }
-    reason = String(reason || '').trim().slice(0, 200); if (res === 'A' && !reason && (me._pos === 'Training Staff' || me._pos === 'Admin NCO')) return { ok: false, needReason: true, name: me.NAME, msg: me.NAME + ': type the reason for the absence (it is shown in the reports).' }; if (res !== 'A' && res !== 'E') reason = '';
+    else { if (cur === 'P' || cur === 'L') return { ok: true, dup: true, name: me.NAME, result: cur, msg: nmFmt_(me.NAME) + ' is already recorded (' + (cur === 'L' ? 'LATE' : 'PRESENT') + ').' }; var tds = tds_(ss); res = tds[td - 1] === (at ? at.d : today_()) && (at ? at.t : Utilities.formatDate(new Date(), TZ, 'HH:mm')) > LATE_AFTER ? 'L' : 'P'; }
+    reason = String(reason || '').trim().slice(0, 200); if (res === 'A' && !reason && (me._pos === 'Training Staff' || me._pos === 'Admin NCO')) return { ok: false, needReason: true, name: me.NAME, msg: nmFmt_(me.NAME) + ': type the reason for the absence (it is shown in the reports).' }; if (res !== 'A' && res !== 'E') reason = '';
     var by = w.u.name, meth = status === undefined || status === null ? 'QR' : 'MANUAL';
     if (res === '') { if (row) delRow_(s, row); }
     else if (row) s.getRange(row, 5, 1, 5).setValues([[res, by, meth, stamp_(), reason]]);
     else s.appendRow([td, sn, me.NAME, me._pos, res, by, meth, stamp_(), reason]);
     log_(ss, 'STAFF ATT', by, 'TD ' + td + ': ' + me.NAME + ' (' + sn + ') ' + (cur || '-') + ' -> ' + (res || 'cleared') + (reason ? ' (reason: ' + reason + ')' : ''));
-    return { ok: true, name: me.NAME, sn: sn, result: res, msg: me.NAME + ': ' + (res === 'L' ? 'LATE' : res === 'P' ? 'PRESENT' : res === 'A' ? 'ABSENT' : res === 'E' ? 'EXCUSED' : 'cleared') };
+    return { ok: true, name: me.NAME, sn: sn, result: res, msg: nmFmt_(me.NAME) + ': ' + (res === 'L' ? 'LATE' : res === 'P' ? 'PRESENT' : res === 'A' ? 'ABSENT' : res === 'E' ? 'EXCUSED' : 'cleared') };
   } finally { lock.releaseLock(); flushDefer_(); }
 }
 function staffAttTick(token, td, sns, status, reason) {
