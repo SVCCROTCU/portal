@@ -252,3 +252,39 @@ if "tzcmp" in TXT.split():  # date-typed time vs a later text time on the same r
             out = [(b, round(t(x) - t(r[H.index(b)]), 1)) for b in bs if t(r[H.index(b)]) is not None]
             nb = [round(t(x) - t(v[j][H.index(a)]), 1) for j in (i, i + 2) if 0 < j < len(v) and t(v[j][H.index(a)]) is not None]
             print("tzcmp", name, "row", i + 1, "vs same row:", out, "vs rows before/after:", nb, "hour-of-day(Manila):", int((t(x) + 8) % 24))
+
+if "attcheck" in open("tools/inspect.txt").read().split():  # attendance vs time-in/out consistency (counts only, no names / numbers)
+    import collections as _c, re as _re
+    def _ex(n): return post({"admin": "export", "key": k, "sheet": n}).get("v") or []
+    def _n(x): return str(x).strip().upper().replace("-", "")
+    A, IO, AE, SL = _ex("ATTENDANCE"), _ex("Time In-Out"), _ex("AER"), _ex("Scan Log")
+    print("\n== attcheck ==")
+    print("ATTENDANCE header:", A[0] if A else None)
+    print("Time In-Out header:", IO[0] if IO else None)
+    print("ATTENDANCE SN kinds:", dict(_c.Counter(kind(r[0]) for r in A[1:])))
+    HA = {h: i for i, h in enumerate(AE[0])} if AE else {}
+    print("AER SN kinds:", dict(_c.Counter(kind(r[HA["STUDENT NUMBER"]]) for r in AE[1:])))
+    act = {}; 
+    for r in AE[1:]:
+        if r[HA["ROLE"]] == "CADET": act[_n(r[HA["STUDENT NUMBER"]])] = (str(r[HA["STATUS"]]), str(r[HA.get("DROP TYPE", 0)]) if "DROP TYPE" in HA else "", r[HA["COMPANY"]], r[HA["PLATOON"]], r[HA["STUDENT NUMBER"]])
+    cnt = _c.Counter(_n(r[0]) for r in A[1:] if str(r[0]).strip())
+    print("ATTENDANCE duplicate SNs (normalized):", sum(1 for x in cnt.values() if x > 1), "exact-string dups:", sum(1 for x in _c.Counter(str(r[0]) for r in A[1:]).values() if x > 1))
+    rows = {}
+    for r in A[1:]: rows.setdefault(_n(r[0]), []).append(r)
+    print("ATTENDANCE rows not in AER cadets:", sum(1 for s in rows if s not in act))
+    print("ATTENDANCE unit differs from AER (company/platoon):", sum(1 for s, rr in rows.items() if s in act and any((str(r[3]), str(r[4])) != (str(act[s][2]), str(act[s][3])) for r in rr)))
+    print("ATTENDANCE SN exact text differs from AER text:", sum(1 for s, rr in rows.items() if s in act and any(str(r[0]) != str(act[s][4]) for r in rr)))
+    for td in range(1, 16):
+        q = [r for r in IO[1:] if str(r[0]).strip() and int(float(r[0])) == td] if IO else []
+        if not q: continue
+        res = _c.Counter()
+        for r in q:
+            s = _n(r[1]); rr = rows.get(s, []); codes = [str(x[4 + td]) if len(x) > 4 + td else "" for x in rr]
+            tin = str(r[3]); tk = "MANUAL" if tin == "MANUAL" else ("time" if _re.match(r"^\d{1,2}:\d{2}", tin) else kind(r[3]) + ":" + _re.sub(r"[A-Za-z0-9]", "x", tin)[:8])
+            by = str(r[4]); bk = "slash(officer)" if "/" in by else ("empty" if not by else "other")
+            st = act.get(s, ("NOT IN AER", ""))[0]
+            res[(tk, bk, "rows=%d" % len(rr), "codes=" + ",".join(c or "blank" for c in codes), st[:20])] += 1
+        print("TD", td, "time-in/out rows:", len(q))
+        for kk, v in sorted(res.items(), key=lambda x: -x[1]): print("   ", v, kk)
+    pat = _c.Counter(_re.sub(r"\d", "#", str(r[4]))[:30] for r in SL[1:]) if SL else {}
+    print("Scan Log result patterns:", dict(pat.most_common(25)))
