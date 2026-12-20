@@ -1787,11 +1787,11 @@ function calc_(c, sn) {
     o.terms.push({ name: TERMS[t], done: done, noQ: noQ, present: pr, absent: ab, makeup: mk, att: r2_(attP), attTd: r2_(attT), rep: r2_(repP), repHours: r2_(repH), repReq: rw ? (c.repReq || 20) * nT : 0, apt: r2_(aptP), aptRaw: apt, quiz: r2_(quizP), exam: r2_(examP), grade: r2_(attP + aptP + quizP + examP), merits: ents.filter(function (x) { return x.type === 'MERIT'; }), demerits: ents.filter(function (x) { return x.type !== 'MERIT'; }),
       quizzes: qs.map(function (x) { return { label: x.label, score: x.score, total: x.total }; }), examRec: ex ? { score: ex.score, total: ex.total } : null });
   }
-  o.finalReady = o.terms[2].done; var T = o.terms; o.finalGrade = r2_(T[0].grade * 0.3 + T[1].grade * 0.3 + T[2].grade * 0.4);
+  o.finalReady = o.terms[2].done; var T = o.terms; o.finalGrade = r2_((T[0].grade + T[1].grade + T[2].grade) / 3); // SVCC: average of Prelim, Midterm and Final (VIE, Dec 20; PNC keeps 30/30/40)
   o.remark = !o.finalReady ? 'PENDING' : o.finalGrade >= 75 ? 'PASSED' : 'FAILED';
   return o;
 }
-function gradeHead_() { return ['STUDENT NUMBER', 'NAME', 'BATTALION', 'COMPANY', 'PLATOON', 'ABSENCES', 'STANDING', 'PRELIM ATT', 'PRELIM APT', 'PRELIM QUIZ', 'PRELIM EXAM', 'PRELIM', 'MIDTERM ATT', 'MIDTERM APT', 'MIDTERM QUIZ', 'MIDTERM EXAM', 'MIDTERM', 'FINAL ATT', 'FINAL APT', 'FINAL QUIZ', 'FINAL EXAM', 'FINAL', 'FINAL GRADE (30/30/40)', 'REMARK']; }
+function gradeHead_() { return ['STUDENT NUMBER', 'NAME', 'BATTALION', 'COMPANY', 'PLATOON', 'ABSENCES', 'STANDING', 'PRELIM ATT', 'PRELIM APT', 'PRELIM QUIZ', 'PRELIM EXAM', 'PRELIM', 'MIDTERM ATT', 'MIDTERM APT', 'MIDTERM QUIZ', 'MIDTERM EXAM', 'MIDTERM', 'FINAL ATT', 'FINAL APT', 'FINAL QUIZ', 'FINAL EXAM', 'FINAL', 'FINAL GRADE (AVERAGE)', 'REMARK']; }
 function updateGrades() { if (!throttle_('GRADES', 2 * 60000)) return; var n = updateGrades_(ss_()); try { SpreadsheetApp.getUi().alert('GRADES tab updated for ' + n + ' official cadets.'); } catch (e) {} }
 function updateGrades_(ss) {
   var c = ctx_(ss), rows = cadets_(ss, true).map(function (r) {
@@ -1799,7 +1799,7 @@ function updateGrades_(ss) {
     g.terms.forEach(function (t) { x.push(t.att, t.apt, t.quiz, t.exam, t.done ? t.grade : 'PENDING'); });
     x.push(g.finalReady ? g.finalGrade : 'PENDING', g.dropped ? 'DROPPED' : g.remark); return x;
   });
-  var s = sh_(ss, 'GRADES', gradeHead_()), n = s.getLastRow(); if (n > 1) s.getRange(2, 1, n - 1, gradeHead_().length).clearContent();
+  var s = sh_(ss, 'GRADES', gradeHead_()), n = s.getLastRow(); s.getRange(1, 1, 1, gradeHead_().length).setValues([gradeHead_()]); if (n > 1) s.getRange(2, 1, n - 1, gradeHead_().length).clearContent();
   if (rows.length) s.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
   return rows.length;
 }
