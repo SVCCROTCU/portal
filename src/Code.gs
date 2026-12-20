@@ -2360,11 +2360,11 @@ function fixNameMismatch(token, sn, mode, gnIn, mnIn, lnIn) { // sn = one Studen
 function staffDashboard(token) {
   var w = need_(token); if (!w.u.approver) throw new Error('Admin only.');
   var cc = CacheService.getScriptCache(), hit = cc.get('SD'); if (hit) { try { return JSON.parse(hit); } catch (e) {} }   // kept 30 seconds (the same for every Admin)
-  var list = cadets_(w.ss, false), c = ctx_(w.ss), D = { total: list.length, official: 0, noReg: 0, mismatch: 0, noHc: 0, dropped: 0, near: [], pending: [], mmList: [], regClosed: regClosed_(w.ss), companies: {} }, rmap = regRows_(w.ss) || {};
+  var list = cadets_(w.ss, false), c = ctx_(w.ss), D = { total: list.length, official: 0, noReg: 0, mismatch: 0, noHc: 0, dropped: 0, near: [], pending: [], mmList: [], regClosed: regClosed_(w.ss), companies: {}, pendFrom: PEND_FROM_TD, pendOn: pendRemindOn_(w.ss) }, rmap = regRows_(w.ss) || {}, psent = pendSent_(w.ss);
   list.forEach(function (r) {
     var co = r.BATTALION + ' / ' + r.COMPANY, o = D.companies[co] = D.companies[co] || { name: co, total: 0, official: 0, pending: 0, pHc: 0, pReg: 0, pMis: 0, present: 0, absent: 0, warned: 0, dropped: 0 }, unit = r.COMPANY + ' / ' + r.PLATOON; o.total++;
     if (r.STATUS === 'ACTIVE') { D.official++; o.official++; var g = calc_(c, r['STUDENT NUMBER']); (c.att[r['STUDENT NUMBER']] || []).forEach(function (x) { if (x === 'P' || x === 'L' || x === 'M') o.present++; else if (x === 'A') o.absent++; }); if (g.dropped) { D.dropped++; o.dropped++; } else if (g.warned) { o.warned++; D.near.push({ sn: r['STUDENT NUMBER'], name: r.NAME, unit: unit, abs: g.abs }); } }
-    else { o.pending++; if (r['HARD COPY'] !== 'SUBMITTED') o.pHc++; if (r.REGISTRAR === 'NAME MISMATCH') { o.pMis++; var rn0 = rmap[normSn_(r['STUDENT NUMBER'])] || [], pl0 = rn0.length ? nmPlan_(r, rn0) : { act: 'MANUAL', to: '' }; D.mmList.push({ sn: r['STUDENT NUMBER'], name: r.NAME, full: fullName_(r.LN, r.GN, r.MN), unit: unit, rname: rn0.join(' / '), act: pl0.act, to: pl0.to, gn: pl0.gn || '', mn: pl0.mn || '', amb: !!pl0.amb }); } else if (r.REGISTRAR !== 'ENROLLED') o.pReg++; if (r.REGISTRAR === 'NAME MISMATCH') D.mismatch++; else if (r.REGISTRAR !== 'ENROLLED') D.noReg++; if (r['HARD COPY'] !== 'SUBMITTED') D.noHc++; D.pending.push({ sn: r['STUDENT NUMBER'], name: r.NAME, unit: unit, registrar: r.REGISTRAR, hc: r['HARD COPY'] === 'SUBMITTED', st: r.STATUS, need: pendWhy_(r), em: !!r.EMAIL }); }
+    else { o.pending++; if (r['HARD COPY'] !== 'SUBMITTED') o.pHc++; if (r.REGISTRAR === 'NAME MISMATCH') { o.pMis++; var rn0 = rmap[normSn_(r['STUDENT NUMBER'])] || [], pl0 = rn0.length ? nmPlan_(r, rn0) : { act: 'MANUAL', to: '' }; D.mmList.push({ sn: r['STUDENT NUMBER'], name: r.NAME, full: fullName_(r.LN, r.GN, r.MN), unit: unit, rname: rn0.join(' / '), act: pl0.act, to: pl0.to, gn: pl0.gn || '', mn: pl0.mn || '', amb: !!pl0.amb }); } else if (r.REGISTRAR !== 'ENROLLED') o.pReg++; if (r.REGISTRAR === 'NAME MISMATCH') D.mismatch++; else if (r.REGISTRAR !== 'ENROLLED') D.noReg++; if (r['HARD COPY'] !== 'SUBMITTED') D.noHc++; D.pending.push({ sn: r['STUDENT NUMBER'], name: r.NAME, unit: unit, registrar: r.REGISTRAR, hc: r['HARD COPY'] === 'SUBMITTED', st: r.STATUS, need: pendWhy_(r), em: pendMailOk_(r), sent: psent[normSn_(r['STUDENT NUMBER'])] || '' }); }
   });
   list.forEach(function (r) { if (D.mmList.length >= 300 || r.REGISTRAR !== 'ENROLLED') return; var s = midSuggest_(r, rmap[normSn_(r['STUDENT NUMBER'])] || []); if (s) D.mmList.push({ sn: r['STUDENT NUMBER'], name: r.NAME, full: fullName_(r.LN, r.GN, r.MN), unit: r.COMPANY + ' / ' + r.PLATOON, rname: s.reg, act: 'MID', to: fullName_(normName_(r.LN), s.gn, s.mn), gn: s.gn, mn: s.mn, amb: !!s.amb }); });
   D.companies = Object.keys(D.companies).sort().map(function (k) { var o = D.companies[k]; o.pct = o.present + o.absent ? r2_(o.present / (o.present + o.absent) * 100) : null; return o; }); D.ic = inCharge_(w.ss); try { var sj = JSON.stringify(D); if (sj.length < 90000) cc.put('SD', sj, 30); } catch (e3) {} return D;
@@ -2391,7 +2391,13 @@ function enrollSummary(token) {
 // ---------- Pending requirements: who is not active yet, and one reminder email to them (VIE, Dec 20) ----------
 // What a registered cadet still lacks: HARD COPY, REGISTRAR (not in the registrar list) or NAME MISMATCH. Admin hold and old-list cadets who never registered online are not reminded.
 function pendWhy_(r) { var n = []; if (r['HARD COPY'] !== 'SUBMITTED') n.push('HARD COPY'); if (r.REGISTRAR === 'NAME MISMATCH') n.push('NAME MISMATCH'); else if (r.REGISTRAR !== 'ENROLLED') n.push('REGISTRAR'); return n; }
-function pendRemindList_(ss) { var accs = acctSet_(ss); return cadets_(ss, false).filter(function (r) { return r.STATUS !== 'ACTIVE' && r.STATUS !== 'NOT REGISTERED ONLINE' && !/ADMIN HOLD/.test(String(r.STATUS)) && !!accs[String(r['STUDENT NUMBER']).toUpperCase()] && /@/.test(String(r.EMAIL || '')); }); }
+var PEND_FROM_TD = 2;   // SVCC (VIE, Dec 20): from the date of TD 2, every registered cadet who is still not active gets the reminder by email (once, by the hourly job)
+var PEND_HEAD = ['STUDENT NUMBER', 'SENT ON', 'SENT BY', 'DEADLINE'];
+function pendRemindOn_(ss) { var d = tds_(ss)[PEND_FROM_TD - 1]; return !!d && today_() >= d; }
+function pendRemindList_(ss) { var accs = acctSet_(ss); return cadets_(ss, false).filter(function (r) { return r.STATUS !== 'ACTIVE' && r.STATUS !== 'NOT REGISTERED ONLINE' && !/ADMIN HOLD/.test(String(r.STATUS)) && !!accs[String(r['STUDENT NUMBER']).toUpperCase()]; }); }
+function pendSent_(ss) { var s = ss.getSheetByName('Pending Reminders'), m = {}; if (s && s.getLastRow() > 1) s.getRange(2, 1, s.getLastRow() - 1, 2).getValues().forEach(function (r) { m[normSn_(r[0])] = String(r[1]); }); return m; }
+function pendDeadline_(ss) { var t = tds_(ss), n = today_(); for (var i = 0; i < t.length; i++) if (t[i] && t[i] > n) return { n: i + 1, date: t[i] }; return null; }   // the first TD after today (on a TD day, the next one)
+function pendMailOk_(r) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(r.EMAIL || '').trim()); }
 function pendRemindMail_(r, td) {
   var need = pendWhy_(r), hc = need.indexOf('HARD COPY') >= 0, li = [];
   if (hc) li.push('<li><b>Hard copy requirements</b>: bring them to the <b>DMST office, Monday to Friday, 8:00 AM to 5:00 PM</b>:<ol style="margin:6px 0"><li>Cadet Information Sheet</li><li>ROTC Registration Form</li><li>Cadet Record Card</li><li>1st Semester Grade Card (transferees: ROTC 1st Semester / MS 1 Grade)</li><li>Photocopy of Class Schedule</li><li>Green Expanding Envelope (Long)</li></ol><small>Items 1 to 3 are filled in for you: log in, open <b>My Profile</b> and press <b>Download your forms</b>.</small></li>');
@@ -2399,26 +2405,27 @@ function pendRemindMail_(r, td) {
   if (need.indexOf('NAME MISMATCH') >= 0) li.push('<li><b>Name check</b>: your Student Number is in the registrar list, but the name does not match. Please check the spelling of your name in the portal or see the DMST office.</li>');
   var inner = '<p>This is a reminder that your ROTC enrollment for <b>' + esc_(SEM_LABEL) + '</b> is <b>not complete yet</b>. Our records show that you still need:</p><ul style="margin:6px 0">' + li.join('') + '</ul>' +
     '<p>Until your requirements are complete you will <b>not receive your attendance QR code and will not be counted in the attendance</b>.</p>' +
-    (hc ? '<div style="background:#fdecea;border-radius:8px;padding:10px 14px"><b>Deadline:</b> cadets who have not submitted their hard copy requirements ' + (td ? '<b>before TD ' + td.n + ' (' + esc_(td.date) + ')</b>' : '<b>before the next Training Day</b>') + ' will be considered <b>DROPPED</b>.</div>' : '') +
+    '<div style="background:#fdecea;border-radius:8px;padding:10px 14px"><b>Deadline:</b> cadets who have not completed their requirements ' + (td ? '<b>before TD ' + td.n + ' (' + esc_(td.date) + ')</b>' : '<b>before the next Training Day</b>') + ' will be tagged as <b>UNOFFICIALLY DROPPED</b>.</div>' +
     '<p>If you already submitted, please ignore this email or send an inquiry in the portal (Help &amp; Inquiries) so the office can check.</p>';
   return { to: String(r.EMAIL).trim(), name: UNIT, subject: UNIT + ': Reminder - complete your ROTC requirements (' + SEM_LABEL + ')', htmlBody: mailShell_(r.NAME, inner) };
 }
-// send = false: only counts (for the confirm box). One send per day (a second press the same day is refused, so nobody gets two). tdN = the TD named as the deadline (blank = the next TD).
-function pendingRemind(token, send, tdN) {
-  var w = adminOnly_(token), ss = w.ss, L = pendRemindList_(ss), t = tds_(ss), nt = nextTd_(ss), n = Number(tdN || 0), td = n >= 1 && n <= t.length && t[n - 1] ? { n: n, date: t[n - 1] } : nt;
-  var pr = PropertiesService.getScriptProperties(), last = pr.getProperty('PEND_REMIND') || '';
-  var C = { ok: true, total: L.length, hc: L.filter(function (r) { return r['HARD COPY'] !== 'SUBMITTED'; }).length, last: last, td: td, tds: t.map(function (d, i) { return d ? { n: i + 1, date: d } : null; }).filter(Boolean) };
-  if (!send) return C;
-  if (last.slice(0, 10) === today_()) return { ok: false, msg: 'The reminder was already sent today (' + last + '). It can be sent again tomorrow.' };
-  if (!L.length) return { ok: false, msg: 'Nobody to remind: every registered cadet is active.' };
-  var lock = LockService.getScriptLock(); lock.waitLock(30000);
-  try {
-    last = pr.getProperty('PEND_REMIND') || ''; if (last.slice(0, 10) === today_()) return { ok: false, msg: 'The reminder was already sent today (' + last + ').' };
-    pr.setProperty('PEND_REMIND', stamp_()); var sent = 0, queued = 0, failed = 0;
-    L.forEach(function (r) { try { var st = sendMail_(pendRemindMail_(r, td)); if (st === 'QUEUED') queued++; else sent++; } catch (e) { failed++; } });
-    log_(ss, 'EMAIL', w.u.name, 'Pending requirements reminder: ' + L.length + ' cadet(s)' + (td ? ', deadline TD ' + td.n : '') + (failed ? ', ' + failed + ' failed' : ''));
-    return { ok: true, total: L.length, sent: sent, queued: queued, failed: failed };
-  } finally { lock.releaseLock(); }
+// One reminder to each cadet in L (not yet emailed unless again = true); written to the 'Pending Reminders' tab. Stops at max or when the run is late.
+function pendSend_(ss, L, by, max, again) {
+  var s = sh_(ss, 'Pending Reminders', PEND_HEAD), sent = pendSent_(ss), td = pendDeadline_(ss), n = 0, noEmail = 0, failed = 0, left = 0; s.getRange('A:A').setNumberFormat('@');
+  for (var i = 0; i < L.length; i++) {
+    var r = L[i], k = normSn_(r['STUDENT NUMBER']); if (sent[k] && !again) continue;
+    if (!pendMailOk_(r)) { noEmail++; continue; }
+    if (n >= max || (late_ && late_())) { left = L.length - i; break; }
+    try { sendMail_(pendRemindMail_(r, td)); s.appendRow([String(r['STUDENT NUMBER']), stamp_(), by, td ? 'TD ' + td.n + ' (' + td.date + ')' : '']); sent[k] = stamp_(); n++; } catch (e) { failed++; }
+  }
+  if (n) log_(ss, 'EMAIL', by, 'Pending requirements reminder emailed to ' + n + ' cadet(s)');
+  return { ok: true, sent: n, noEmail: noEmail, failed: failed, left: left };
+}
+function autoPendRemind_(ss) { if (!pendRemindOn_(ss)) return 0; return pendSend_(ss, pendRemindList_(ss), 'AUTO', 40, false).sent; }   // hourly; the mail server spreads them out
+function sendPendRemind(token, sns) {   // Admin: email the ticked cadets now (again, even if already emailed)
+  var w = adminOnly_(token), want = {}; (sns || []).forEach(function (x) { want[normSn_(x)] = 1; });
+  var L = pendRemindList_(w.ss).filter(function (r) { return want[normSn_(r['STUDENT NUMBER'])]; }); if (!L.length) return { ok: false, msg: 'Tick at least one cadet who is registered online and not active yet.' };
+  return pendSend_(w.ss, L, w.u.name, 60, true);
 }
 function activityLog(token, type) {
   var w = need_(token); if (!w.u.approver) throw new Error('Admin only.');
@@ -3629,6 +3636,7 @@ function runNoticesTrigger() {
   } finally { lock.releaseLock(); }
   try { flushMailQueue_(); } catch (e0q) {}   // yesterday's waiting emails go first
   try { autoHoldNotices_(ss); } catch (e4h) {}
+  try { autoPendRemind_(ss); } catch (e4p) {}   // pending requirements reminder (from TD PEND_FROM_TD)
   NO_FILL_ = true; try { runNotices_(ss, 400); } catch (e4) {} NO_FILL_ = false;
   try { unitChangeMail_(ss); } catch (e4u) {}
 }
