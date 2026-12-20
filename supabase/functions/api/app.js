@@ -1777,6 +1777,7 @@ function calc_(c, sn) {
     var te = c.te || [5, 10, 15], f = t ? te[t - 1] : 0, en = te[t], nT = en - f, pr = 0, ab = 0;
     var mk = 0; for (var i = f; i < en; i++) { if (a[i] === 'P' || a[i] === 'L' || a[i] === 'M') pr++; else if (a[i] === 'A') ab++; if (a[i] === 'M') mk++; }
     var ents = ap.filter(function (x) { return x.td > f && x.td <= en; }), dem = 0, mer = 0;
+    var absE = []; for (var ai = f; ai < en; ai++) if (a[ai] === 'A' || a[ai] === 'M') absE.push({ td: ai + 1, type: 'DEMERIT', entry: a[ai] === 'M' ? 'Absent (made up, the deduction stays)' : 'Absent', pts: ABS_PENALTY, abs: true }); // shown with the demerits; computed from attendance, so it goes away when the mark becomes P / L (VIE, Dec 20)
     ents.forEach(function (x) { if (x.type === 'MERIT') mer += x.pts; else dem += x.pts; });
     cd += dem; cm += mer; ca += ab + mk;
     var apt = Math.max(0, Math.min(100, 100 - cd - ABS_PENALTY * ca + cm));
@@ -1784,7 +1785,7 @@ function calc_(c, sn) {
     var qS = 0, qT = 0; qs.forEach(function (x) { qS += x.score; qT += x.total; });
     var rw = c.repOn && c.repOn[String(sn).toUpperCase()] ? REP_W : 0, repH = rw ? (((c.repMin || {})[String(sn).toUpperCase()] || [0, 0, 0])[t] || 0) / 60 : 0, repP = rw ? Math.min(1, repH / ((c.repReq || 20) * nT)) * rw : 0, attT = pr / nT * (30 - rw), attP = attT + repP, aptP = apt / 100 * 30, noQ = !(c.hasQ && c.hasQ[TERMS[t]]), quizP = qT ? qS / qT * 10 : 0, examP = ex && ex.total ? ex.score / ex.total * (noQ ? 30 + 10 : 30) : 0; // a term with no quiz at all: the quiz share goes to the exam (VIE, Dec 20)
     var done = !!(c.rel && c.rel[t]); // the grade shows (and the cadet is emailed) only after an Admin presses Release for that term (Overview > Release grades). Entering scores or an exam never opens it (VIE, Dec 20)
-    o.terms.push({ name: TERMS[t], done: done, noQ: noQ, present: pr, absent: ab, makeup: mk, att: r2_(attP), attTd: r2_(attT), rep: r2_(repP), repHours: r2_(repH), repReq: rw ? (c.repReq || 20) * nT : 0, apt: r2_(aptP), aptRaw: apt, quiz: r2_(quizP), exam: r2_(examP), grade: r2_(attP + aptP + quizP + examP), merits: ents.filter(function (x) { return x.type === 'MERIT'; }), demerits: ents.filter(function (x) { return x.type !== 'MERIT'; }),
+    o.terms.push({ name: TERMS[t], done: done, noQ: noQ, present: pr, absent: ab, makeup: mk, att: r2_(attP), attTd: r2_(attT), rep: r2_(repP), repHours: r2_(repH), repReq: rw ? (c.repReq || 20) * nT : 0, apt: r2_(aptP), aptRaw: apt, quiz: r2_(quizP), exam: r2_(examP), grade: r2_(attP + aptP + quizP + examP), merits: ents.filter(function (x) { return x.type === 'MERIT'; }), demerits: ents.filter(function (x) { return x.type !== 'MERIT'; }).concat(absE),
       quizzes: qs.map(function (x) { return { label: x.label, score: x.score, total: x.total }; }), examRec: ex ? { score: ex.score, total: ex.total } : null });
   }
   o.finalReady = o.terms[2].done; var T = o.terms; o.finalGrade = r2_((T[0].grade + T[1].grade + T[2].grade) / 3); // SVCC: average of Prelim, Midterm and Final (VIE, Dec 20; PNC keeps 30/30/40)
