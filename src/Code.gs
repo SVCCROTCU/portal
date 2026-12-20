@@ -125,7 +125,7 @@ function stamp_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:m
 // Google Sheets refuses to delete ALL the non-frozen rows ("it is not possible to delete all non-frozen rows"): add one spare row first, then delete.
 function delRows_(s, r, n) { n = n || 1; if (r + n - 1 >= s.getMaxRows() && r <= s.getFrozenRows() + 1) s.insertRowsAfter(s.getMaxRows(), 1); s.deleteRows(r, n); }
 function delRow_(s, r) { delRows_(s, r, 1); }
-function nmFmt_(n) { n = String(n || '').trim(); var sx = '', m = n.match(/^(.*?)(\s*\([^()]*\))$/); if (m && m[1].indexOf(',') >= 0) { n = m[1].trim(); sx = m[2]; } if (!n || n.indexOf(',') < 0) return n + sx; var a = n.split(','), L = a[0].trim().split(/\s+/), rk = ''; if (L.length > 1 && (/\//.test(L[0]) || /^(GEN|COL|LTC|MAJ|CPT|LT|1LT|2LT|CSM|SGM|MSG|SFC|SSG|SGT|CPL|PFC|PVT|CDT)$/.test(L[0]))) rk = L.shift(); var F = a.slice(1).join(' ').trim().split(/\s+/).filter(Boolean), mi = ''; if (F.length > 1) { var z = F.pop().replace(/\./g, ''); if (z) mi = z.charAt(0).toUpperCase() + '.'; } var tc = function (x) { return x.toLowerCase().replace(/(^|[\s-])([a-z])/g, function (m, p, c) { return p + c.toUpperCase(); }); }; return (rk ? rk + ' ' : '') + tc(F.join(' ')) + (mi ? ' ' + mi : '') + ' ' + tc(L.join(' ')) + sx; }   // Rank First M.I. Last (VIE, Dec 13)
+function nmFmt_(n) { n = String(n || '').trim(); var sx = '', m = n.match(/^(.*?)(\s*\([^()]*\))$/); if (m && m[1].indexOf(',') >= 0) { n = m[1].trim(); sx = m[2]; } if (!n || n.indexOf(',') < 0) return n + sx; var a = n.split(','), L = a[0].trim().split(/\s+/), rk = ''; if (L.length > 1 && (/\//.test(L[0]) || /^(GEN|COL|LTC|MAJ|CPT|LT|1LT|2LT|CSM|SGM|MSG|SFC|SSG|SGT|CPL|PFC|PVT|CDT)$/.test(L[0]))) rk = L.shift(); var F = a.slice(1).join(' ').trim().split(/\s+/).filter(Boolean), mi = ''; if (F.length > 1) F.pop(); /* the last word is the middle-name slot: not shown, since some cadets typed a second given name there (VIE, Dec 20) */ var tc = function (x) { return x.toLowerCase().replace(/(^|[\s-])([a-z])/g, function (m, p, c) { return p + c.toUpperCase(); }); }; return (rk ? rk + ' ' : '') + tc(F.join(' ')) + (mi ? ' ' + mi : '') + ' ' + tc(L.join(' ')) + sx; }   // Rank First Last (VIE, Dec 20)
 function esc_(s) { return String(s).replace(/[&<>"]/g, function (x) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]; }); }
 function r2_(x) { return Math.round(x * 100) / 100; }
 function cl_(n) { var s = ''; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
@@ -1751,7 +1751,7 @@ function qzClear(token, term, type, label, sc) {
 }
 // ---------- grading ----------
 function ctx_(ss) {
-  var c = { tds: tds_(ss), te: termEnds_(ss), today: today_(), att: {}, apt: {}, qz: {} };
+  var c = { tds: tds_(ss), te: termEnds_(ss), today: today_(), att: {}, apt: {}, qz: {}, rel: relState_(ss).on };
   var off = {}; cadets_(ss, false).forEach(function (r) { var d = String(r['OFFICIAL ON'] || '').slice(0, 10); if (d) off[r['STUDENT NUMBER']] = d; });
   // A TD that was held before the cadet became official is never an absence ('X'): no absence count, no -6 aptitude. Attendance points still count only what was attended.
   vals_(ss.getSheetByName('ATTENDANCE')).forEach(function (r) { c.att[r[0]] = r.slice(5, 20).map(function (x, i) { x = String(x); return x === 'A' && off[r[0]] && c.tds[i] && c.tds[i] < off[r[0]] ? 'X' : x; }); });
@@ -1778,7 +1778,7 @@ function calc_(c, sn) {
     var qs = qz.filter(function (x) { return x.term === TERMS[t] && x.type === 'QUIZ'; }), ex = qz.filter(function (x) { return x.term === TERMS[t] && x.type === 'EXAM'; })[0];
     var qS = 0, qT = 0; qs.forEach(function (x) { qS += x.score; qT += x.total; });
     var rw = c.repOn && c.repOn[String(sn).toUpperCase()] ? REP_W : 0, repH = rw ? (((c.repMin || {})[String(sn).toUpperCase()] || [0, 0, 0])[t] || 0) / 60 : 0, repP = rw ? Math.min(1, repH / ((c.repReq || 20) * nT)) * rw : 0, attT = pr / nT * (30 - rw), attP = attT + repP, aptP = apt / 100 * 30, quizP = qT ? qS / qT * 10 : 0, examP = ex && ex.total ? ex.score / ex.total * 30 : 0;
-    var done = (!!c.tds[en - 1] && c.tds[en - 1] <= c.today) || !!ex; // the grade shows after the last TD of the term (default 5th / 10th / 15th, adjustable in Admin Control), or as soon as the term's exam grade is recorded
+    var done = !!(c.rel && c.rel[t]); // the grade shows (and the cadet is emailed) only after an Admin presses Release for that term (Overview > Release grades). Entering scores or an exam never opens it (VIE, Dec 20)
     o.terms.push({ name: TERMS[t], done: done, present: pr, absent: ab, makeup: mk, att: r2_(attP), attTd: r2_(attT), rep: r2_(repP), repHours: r2_(repH), repReq: rw ? (c.repReq || 20) * nT : 0, apt: r2_(aptP), aptRaw: apt, quiz: r2_(quizP), exam: r2_(examP), grade: r2_(attP + aptP + quizP + examP), merits: ents.filter(function (x) { return x.type === 'MERIT'; }), demerits: ents.filter(function (x) { return x.type !== 'MERIT'; }),
       quizzes: qs.map(function (x) { return { label: x.label, score: x.score, total: x.total }; }), examRec: ex ? { score: ex.score, total: ex.total } : null });
   }
@@ -4252,6 +4252,27 @@ function termLock(token, lock, reason) {
   log_(ss, 'LOCK', w.u.name, lock ? 'Records LOCKED: ' + reason : 'Records UNLOCKED'); return { ok: true };
 }
 function lockInfo(token) { var w = who_(token); return lockState_(w.ss); }
+
+// ---- grade release: a term's grades stay hidden from the cadets until an Admin presses Release (Overview > Release grades). Then the cadets are emailed (once each, by the hourly notice job). ----
+function relState_(ss) {
+  var cc = CacheService.getScriptCache(), hit = cc.get('RELST'); if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  var o = { on: [false, false, false], by: ['', '', ''] }; vals_(sh_(ss, 'Data Lock', ['KEY', 'VALUE'])).forEach(function (r) { var m = String(r[0]).match(/^RELEASED (PRELIM|MIDTERM|FINAL)( BY)?$/); if (!m) return; var t = ['PRELIM', 'MIDTERM', 'FINAL'].indexOf(m[1]); if (m[2]) o.by[t] = String(r[1] || ''); else o.on[t] = String(r[1]).toUpperCase() === 'YES'; });
+  try { cc.put('RELST', JSON.stringify(o), 600); } catch (e2) {} return o;
+}
+function releaseInfo(token) { var w = need_(token); if (!w.u.admin) return { ok: false, msg: 'Admin only.' }; var o = relState_(w.ss); return { ok: true, terms: TERMS, on: o.on, by: o.by }; }
+function releaseGrades(token, term, on) {
+  var w = need_(token); if (!w.u.admin) return { ok: false, msg: 'Only the Admins can release grades.' };
+  var t = TERMS.indexOf(String(term)); if (t < 0) return { ok: false, msg: 'Choose Prelim, Midterm or Final.' }; on = !!on;
+  var lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    var s = sh_(w.ss, 'Data Lock', ['KEY', 'VALUE']), K = 'RELEASED ' + TERMS[t].toUpperCase(), rows = [[K, on ? 'YES' : 'NO'], [K + ' BY', (on ? 'Released ' : 'Hidden ') + stamp_() + ' by ' + byTag_(w.u)]], v = vals_(s);
+    rows.forEach(function (kv) { var f = false; v.forEach(function (r, i) { if (r[0] === kv[0]) { s.getRange(i + 2, 2).setValue(kv[1]); f = true; } }); if (!f) s.appendRow(kv); });
+    try { CacheService.getScriptCache().remove('RELST'); } catch (e) {}
+    log_(w.ss, 'GRADES', w.u.name, (on ? 'Released ' : 'Hid again ') + TERMS[t] + ' grades');
+    try { updateGrades_(w.ss); } catch (e1) {}
+  } finally { lock.releaseLock(); }
+  return { ok: true, msg: on ? TERMS[t] + ' grades are now open to the cadets. Each cadet gets one email (sent by the hourly job, spread over the daily email limit).' : TERMS[t] + ' grades are hidden from the cadets again.' };
+}
 
 // ---- Makeup TD: handled by the Training Staff (with the Admin and Tactical Officer) and the Cadet Officers. The cadet does NOT see it.
 // A Cadet Officer (or the Training Staff) records a makeup for an absent cadet; the Training Staff approves a date and an activity and marks it done (the TD becomes Present).
