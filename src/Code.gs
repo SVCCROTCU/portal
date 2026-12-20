@@ -3032,7 +3032,7 @@ function adminCadets(token) {
   var w = recOnly_(token), c = ctx_(w.ss);
   return cadets_(w.ss, false, true).sort(function (a, b) { return a.NAME < b.NAME ? -1 : 1; }).map(function (r) {
     var g = null; try { g = r.STATUS === 'ACTIVE' ? calc_(c, r['STUDENT NUMBER']) : null; } catch (e) { g = null; } var o = { sn: r['STUDENT NUMBER'], name: r.NAME, dob: profDob_(r.DOB), dobIso: dobNorm_(r.DOB), GENDER: String(r.GENDER || '').toUpperCase(), status: r.STATUS, registrar: r.REGISTRAR, hc: r['HARD COPY'], abs: g ? g.abs : '', dropped: g ? g.dropped : false, final: g && g.finalReady ? g.finalGrade : '', remark: g ? (g.dropped ? 'DROPPED' : g.remark) : '', dropType: r['DROP TYPE'] || '', dropReason: r['DROP REASON'] || '', dropOn: String(r['DROPPED ON'] || '').slice(0, 10), cocc: isCocc_(r) };
-    REC_FIELDS.forEach(function (f) { o[f] = r[f]; }); o.LN = String(r.LN || ''); o.GN = String(r.GN || ''); o.MN = String(r.MN || ''); return o;
+    REC_FIELDS.forEach(function (f) { o[f] = r[f]; }); o.EMAIL = String(r.EMAIL || ''); o.LN = String(r.LN || ''); o.GN = String(r.GN || ''); o.MN = String(r.MN || ''); return o;
   });
 }
 // Menu: cadets from the old list with no valid unit (blank, COCC, ...) get an automatic unit: companies fill in order, females 3RD. HQ platoons are left for the Admin.
@@ -3084,6 +3084,7 @@ function adminSaveCadet(token, sn, f, status) {
   if (g === 'FEMALE' && co !== 'HQ' && co !== 'COCC' && pl !== '3RD') return { ok: false, msg: 'Female cadets are always in the 3RD platoon. Choose the 3RD platoon (or HQ) too.' };
   var a = w.ss.getSheetByName('AER'), ch = [];
   if (g !== g0) { setv_(a, p._row, AH, 'GENDER', g); ch.push('GENDER'); }
+  if (f.EMAIL != null && String(f.EMAIL).trim() !== '') { var em = String(f.EMAIL).trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return { ok: false, msg: 'Please enter a valid email address.' }; if (em !== String(p.EMAIL || '').trim().toLowerCase()) { setv_(a, p._row, AH, 'EMAIL', em); try { var acs = w.ss.getSheetByName('Accounts'), psn = String(p['STUDENT NUMBER']).toUpperCase(); objs_(acs, ACC).forEach(function (x) { if (String(x.USERNAME).toUpperCase() === psn) acs.getRange(x._row, ci_(ACC, 'EMAIL')).setValue(em); }); } catch (eE) {} ch.push('EMAIL'); } } // email (VIE, Dec 20): AER + the login account
   REC_FIELDS.forEach(function (h) { if (f[h] == null) return; var v = String(f[h]).trim().slice(0, 120); if (h === 'CONTACT NR' || h === 'BENEFICIARY CONTACT') { var mv = mob_(v); if (v && !mv) return; v = mv; } if (h === 'COURSE') v = course_(v); if (v !== String(p[h])) { setv_(a, p._row, AH, h, v); ch.push(h); } });
   if (f.DOB != null && String(f.DOB).trim() !== '') { var nd = dobNorm_(f.DOB); if (!/^\d{4}-\d{2}-\d{2}$/.test(nd) || nd < '1950-01-01' || nd > today_()) return { ok: false, msg: 'Please enter a valid date of birth.' }; if (nd !== dobNorm_(p.DOB)) { setDob_(a, p._row, nd); ch.push('DOB'); } }
   if (b === 'COCC') { if (String(p.COCC || '').toUpperCase() !== 'YES') { setv_(a, p._row, AH, 'COCC', 'YES'); ch.push('COCC'); } } else { if (p.BATTALION === 'COCC' && p.COCC === 'YES') { setv_(a, p._row, AH, 'COCC', ''); setv_(a, p._row, AH, 'COCC LEADS', ''); ch.push('COCC'); } } // COCC follows the unit
