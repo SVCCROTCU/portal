@@ -1752,9 +1752,13 @@ function qzClear(token, term, type, label, sc) {
 // ---------- grading ----------
 function ctx_(ss) {
   var c = { tds: tds_(ss), te: termEnds_(ss), today: today_(), att: {}, apt: {}, qz: {}, rel: relState_(ss).on };
-  var off = {}; cadets_(ss, false).forEach(function (r) { var d = String(r['OFFICIAL ON'] || '').slice(0, 10); if (d) off[r['STUDENT NUMBER']] = d; }); c.off = off;
-  // A TD that was held before the cadet became official is never an absence ('X'): no absence count, no -6 aptitude. Attendance points still count only what was attended.
-  vals_(ss.getSheetByName('ATTENDANCE')).forEach(function (r) { c.att[r[0]] = r.slice(5, 20).map(function (x, i) { x = String(x); return x === 'A' && off[r[0]] && c.tds[i] && c.tds[i] < off[r[0]] ? 'X' : x; }); });
+  var off = {}; cadets_(ss, false).forEach(function (r) { var d = String(r['OFFICIAL ON'] || '').slice(0, 10); if (d) off[r['STUDENT NUMBER']] = d; }); c.off = off; c.late = lateSet_(ss);
+  // TDs held before the cadet became official (VIE, Dec 21): they are ABSENCES (A) unless the Training Staff tagged the cadet as a LATE ENROLLEE (Makeup TD page).
+  // Tagged: never an absence ('X', no -6); the cadet makes them up (Late enrollees card). Not tagged: a held TD with no mark counts as A.
+  var av = vals_(ss.getSheetByName('ATTENDANCE')), held = []; for (var hi = 0; hi < 15; hi++) held.push(!!(c.tds[hi] && c.tds[hi] < c.today && av.some(function (r) { return r[5 + hi] === 'P' || r[5 + hi] === 'L' || r[5 + hi] === 'A'; })));
+  av.forEach(function (r) { c.att[r[0]] = r.slice(5, 20).map(function (x) { return String(x); }); });
+  Object.keys(off).forEach(function (k) { var a = c.att[k]; if (!a) { a = c.att[k] = []; while (a.length < 15) a.push(''); } var lt = !!c.late[String(k).toUpperCase()];
+    for (var i = 0; i < 15; i++) { if (!(c.tds[i] && c.tds[i] < off[k])) continue; if (lt && a[i] === 'A') a[i] = 'X'; else if (!lt && !a[i] && held[i]) a[i] = 'A'; } });
   var offSn = {}; vals_(officerAtt_(ss)).forEach(function (r) { var k = String(r[1]).toUpperCase(), i = Number(r[0]) - 1; if (!(i >= 0 && i < 15)) return; offSn[k] = 1; c.att[k] = c.att[k] || []; while (c.att[k].length < 15) c.att[k].push(''); c.att[k][i] = String(r[4]); }); // Cadet Officers: their TD attendance (marked by Training Staff / Admin) feeds the same record
   vals_(ss.getSheetByName('APTITUDE LOG')).forEach(function (r) { (c.apt[r[1]] = c.apt[r[1]] || []).push({ td: Number(r[3]), type: r[4], entry: r[6], pts: Number(r[7]) }); });
   var qdef = {}; c.hasQ = {}; vals_(ss.getSheetByName('QUIZ-EXAM LOG')).forEach(function (r) { if (r[2] === 'QUIZ') c.hasQ[r[1]] = 1; (c.qz[r[5]] = c.qz[r[5]] || []).push({ term: r[1], type: r[2], label: r[3], total: Number(r[4]), score: Number(r[7]) }); var td = Number(r[9]); if (td >= 1 && td <= 15) qdef[r[1] + '|' + r[2] + '|' + r[3]] = { term: r[1], type: r[2], label: r[3], total: Number(r[4]), td: td }; });
@@ -1764,7 +1768,10 @@ function ctx_(ss) {
   return c;
 }
 // TD index i was held before this cadet became official (late enrollee): never an absence; it is made up through Makeup TD > Late enrollees
-function lateTd_(c, sn, i) { var o = (c.off || {})[sn] || (c.off || {})[String(sn).toUpperCase()]; return !!(o && c.tds[i] && c.tds[i] < o); }
+function lateTd_(c, sn, i) { var o = (c.off || {})[sn] || (c.off || {})[String(sn).toUpperCase()]; return !!(o && c.tds[i] && c.tds[i] < o && (c.late || {})[String(sn).toUpperCase()]); }
+// Late enrollee tags (set by hand by the Training Staff / Admins on the Makeup TD page). Tab "Late Enrollees".
+var LATE_HEAD = ['STUDENT NUMBER', 'NAME', 'TAGGED BY', 'TAGGED ON'];
+function lateSet_(ss) { var o = {}; objs_(sh_(ss, 'Late Enrollees', LATE_HEAD), LATE_HEAD).forEach(function (r) { if (r['STUDENT NUMBER']) o[String(r['STUDENT NUMBER']).toUpperCase()] = 1; }); return o; }
 function calc_(c, sn) {
   var a = c.att[sn] || [], ap = c.apt[sn] || [], qz = c.qz[sn] || [], o = { abs: 0, terms: [] }, cd = 0, cm = 0, ca = 0;
   a.forEach(function (x) { if (x === 'A') o.abs++; }); // M (makeup done) is not counted as an absence for the warning / drop, but it keeps the aptitude deduction
@@ -1811,7 +1818,7 @@ function myStatus(token) {
   if (!o.official) return o;
   var c = ctx_(ss); if (fillAbsentThrottled_(ss)) c = ctx_(ss);
   var g = calc_(c, u.sn); o.abs = g.abs; o.dropped = g.dropped; o.dropAt = DROP_AT; o.dropConsec = DROP_CONSEC; o.warned = g.warned; o.run = g.run; o.warnAt = WARN_AT; o.penalty = ABS_PENALTY;
-  o.officialOn = String(u['OFFICIAL ON'] || '').slice(0, 10); try { o.special = specMine_(ss, u.sn); } catch (eS) { o.special = []; }
+  o.officialOn = String(u['OFFICIAL ON'] || '').slice(0, 10); o.lateTag = !!(c.late || {})[String(u.sn).toUpperCase()]; try { o.special = specMine_(ss, u.sn); } catch (eS) { o.special = []; }
   var dB_ = tdB_(ss); o.tds = c.tds.map(function (d, i) { return { n: i + 1, date: d, date2: i === 0 && dB_ ? dB_ : '', code: (c.att[u.sn] || [])[i] || '' }; });
   if (!g.dropped) { // a term's grade is only sent to the cadet once its last Training Day has arrived
     o.terms = g.terms.map(function (t) { return t.done ? t : { name: t.name, done: false, present: t.present, absent: t.absent }; });
@@ -4336,20 +4343,32 @@ function makeupUndo(token, sn, td) {
 // ---- Late enrollees (VIE, Dec 21): a cadet who became official after some TDs were held must make up those TDs.
 // They are never absences. A made-up TD shows M and counts in the attendance grade, with NO -6, and it is NOT counted in the limit of MK_MAX makeups.
 function lateMakeupList(token) {
-  var w = mkWho_(token), ss = w.ss, c = ctx_(ss), inScope = scope_(w, {}, false), out = [];
+  var w = mkWho_(token), ss = w.ss, c = ctx_(ss), inScope = scope_(w, {}, false), out = [], cand = [];
   cadets_(ss, true).filter(inScope).forEach(function (p) {
     var sn = String(p['STUDENT NUMBER']).toUpperCase(), o = c.off[p['STUDENT NUMBER']] || c.off[sn]; if (!o || p['DROP TYPE']) return;
-    var a = c.att[p['STUDENT NUMBER']] || c.att[sn] || [], tds = [], mk = 0;
-    for (var i = 0; i < 15; i++) { if (!c.tds[i] || c.tds[i] >= o) continue; var x = a[i] || ''; if (x === 'M') mk++; else if (x !== 'P' && x !== 'L') tds.push({ td: i + 1, date: c.tds[i] }); }
-    if (tds.length) out.push({ sn: p['STUDENT NUMBER'], name: p.NAME, unit: p.COMPANY + ' / ' + p.PLATOON, official: o, left: tds.length, done: mk, tds: tds });
+    var a = c.att[p['STUDENT NUMBER']] || c.att[sn] || [], tds = [], mk = 0, pre = 0, lt = !!c.late[sn];
+    for (var i = 0; i < 15; i++) { if (!c.tds[i] || c.tds[i] >= o || c.tds[i] >= c.today) continue; pre++; var x = a[i] || ''; if (x === 'M') mk++; else if (x !== 'P' && x !== 'L') tds.push({ td: i + 1, date: c.tds[i] }); }
+    var row = { sn: p['STUDENT NUMBER'], name: p.NAME, unit: p.COMPANY + ' / ' + p.PLATOON, official: o, pre: pre, left: tds.length, done: mk, tds: tds };
+    if (lt) out.push(row); else if (pre && tds.length) cand.push(row);
   });
-  return { list: out.sort(function (a, b) { return b.left - a.left || (a.name < b.name ? -1 : 1); }).slice(0, 300), locked: lockState_(ss).locked };
+  var byN = function (a, b) { return b.left - a.left || (a.name < b.name ? -1 : 1); };
+  return { list: out.sort(byN).slice(0, 300), cand: cand.sort(byN).slice(0, 300), canTag: !!w.u.staff, locked: lockState_(ss).locked };
+}
+// Tag / untag a cadet as a late enrollee: Training Staff and Admins only (VIE, Dec 21: manual, never automatic).
+function lateTag(token, sn, on) {
+  var w = mkWho_(token), u = w.u, ss = w.ss; lockCheck_(); if (!u.staff) return { ok: false, msg: 'Only the Training Staff and the Admins can tag a late enrollee.' };
+  sn = String(sn || '').toUpperCase(); var p = person_(ss, sn); if (!p._row || p.ROLE !== 'CADET') return { ok: false, msg: 'Cadet not found.' };
+  var s = sh_(ss, 'Late Enrollees', LATE_HEAD), rows = objs_(s, LATE_HEAD).filter(function (r) { return String(r['STUDENT NUMBER']).toUpperCase() === sn; });
+  if (on) { if (rows.length) return { ok: true }; s.appendRow([p['STUDENT NUMBER'], p.NAME, byTag_(u), stamp_()]); log_(ss, 'MAKEUP', u.name, 'Tagged as late enrollee: ' + p.NAME); return { ok: true }; }
+  var done = objs_(sh_(ss, 'Makeup', MK_HEAD), MK_HEAD).some(function (r) { return String(r.SN).toUpperCase() === sn && r.STATUS === 'DONE' && mkLate_(r); });
+  if (done) return { ok: false, msg: 'Undo the late enrollee makeups of this cadet first (Makeups done list).' };
+  rows.sort(function (a, b) { return b._row - a._row; }).forEach(function (r) { delRow_(s, r._row); }); log_(ss, 'MAKEUP', u.name, 'Late enrollee tag removed: ' + p.NAME); return { ok: true };
 }
 function lateMakeupMark(token, sn, td, note) {
   var w = mkWho_(token), u = w.u, ss = w.ss; lockCheck_(); td = Number(td); sn = String(sn || '').toUpperCase(); note = String(note || '').trim().slice(0, 200);
   var p = person_(ss, sn); if (!p._row || p.ROLE !== 'CADET') return { ok: false, msg: 'Choose a cadet.' }; if (!scope_(w, {}, false)(p)) return { ok: false, msg: 'That cadet is not in your company.' };
   var e = lateMakeupList(token).list.filter(function (x) { return String(x.sn).toUpperCase() === sn; })[0];
-  if (!e || !e.tds.some(function (x) { return x.td === td; })) return { ok: false, msg: 'TD ' + td + ' is not a TD this cadet has to make up (it was not held before the cadet became official, or it is already made up).' };
+  if (!e || !e.tds.some(function (x) { return x.td === td; })) return { ok: false, msg: 'TD ' + td + ' is not a TD this cadet has to make up (the cadet is not tagged as a late enrollee, the TD was not held before the cadet became official, or it is already made up).' };
   var m = markAttendance(token, sn, td, {}, 'M'); if (!m.ok) return m;
   sh_(ss, 'Makeup', MK_HEAD).appendRow([uid_(), stamp_(), p['STUDENT NUMBER'], p.NAME, (p.COMPANY || '') + ' / ' + (p.PLATOON || ''), td, MK_LATE + (note ? ': ' + note : ''), 'DONE', byTag_(u), stamp_(), '', note, byTag_(u), stamp_(), 'Late enrollee (official on ' + e.official + ')']);
   mkTell_(ss, p, 'Makeup TD ' + td, byTag_(u) + ' marked the late enrollee makeup of ' + nmFmt_(p.NAME) + ' for TD ' + td + ' as done. It now shows M.'); log_(ss, 'MAKEUP', u.name, 'Late enrollee makeup done: TD ' + td + ' of ' + p.NAME); return { ok: true };
@@ -4618,7 +4637,7 @@ function errorLog(token) {
   return v.reverse().map(function (r) { return { on: tsx_(r[0]), fn: r[1], by: r[2], type: r[3], msg: r[4], ms: r[5], detail: r[6] }; });
 }
 listInquiryGroups = safeWrap_(listInquiryGroups); listInquiries = safeWrap_(listInquiries); myInquiries = safeWrap_(myInquiries); listVoice = safeWrap_(listVoice); myVoice = safeWrap_(myVoice);
-taskList = safeWrap_(taskList); makeupEligible = safeWrap_(makeupEligible); lateMakeupList = safeWrap_(lateMakeupList); taskMates = safeWrap_(taskMates); makeupMark = safeWrap_(makeupMark); lateMakeupMark = safeWrap_(lateMakeupMark); myCoccPeer = safeWrap_(myCoccPeer); myStaffEval = safeWrap_(myStaffEval); taskHome = safeWrap_(taskHome); taskTeam = safeWrap_(taskTeam); cocEvalResults = safeWrap_(cocEvalResults); gradeBoard = safeWrap_(gradeBoard); tdLive = safeWrap_(tdLive); taskThread = safeWrap_(taskThread); makeupList = safeWrap_(makeupList); makeupAbsent = safeWrap_(makeupAbsent); battalionView = safeWrap_(battalionView);
+taskList = safeWrap_(taskList); makeupEligible = safeWrap_(makeupEligible); lateMakeupList = safeWrap_(lateMakeupList); taskMates = safeWrap_(taskMates); makeupMark = safeWrap_(makeupMark); lateMakeupMark = safeWrap_(lateMakeupMark); lateTag = safeWrap_(lateTag); myCoccPeer = safeWrap_(myCoccPeer); myStaffEval = safeWrap_(myStaffEval); taskHome = safeWrap_(taskHome); taskTeam = safeWrap_(taskTeam); cocEvalResults = safeWrap_(cocEvalResults); gradeBoard = safeWrap_(gradeBoard); tdLive = safeWrap_(tdLive); taskThread = safeWrap_(taskThread); makeupList = safeWrap_(makeupList); makeupAbsent = safeWrap_(makeupAbsent); battalionView = safeWrap_(battalionView);
 unitOverview = safeWrap_(readOnce_(unitOverview)); nameMismatchList = safeWrap_(readOnce_(nameMismatchList)); pollAll = safeWrap_(pollAll); perfReport = safeWrap_(perfReport); staffDashboard = readOnce_(staffDashboard); fixNameMismatch = safeWrap_(fixNameMismatch); enrollSummary = readOnce_(enrollSummary); unitDashboard = safeWrap_(unitDashboard); annReaders = safeWrap_(annReaders); broadcastList = safeWrap_(broadcastList); specEvents = safeWrap_(specEvents); myChain = safeWrap_(myChain); reportPack = safeWrap_(reportPack); annInbox = safeWrap_(annInbox); notes = safeWrap_(notes);
 // Speed: these screens only READ, so each big sheet is read from Google once per request (see readOnce_).
 annReaders = readOnce_(annReaders); aptList = readOnce_(aptList); broadcastList = readOnce_(broadcastList); encodeList = readOnce_(encodeList); evalList = readOnce_(evalList); evalSubjects = readOnce_(evalSubjects); getContent = readOnce_(getContent); listAnnouncements = safeWrap_(readOnce_(listAnnouncements)); listApprovals = readOnce_(listApprovals); listContent = readOnce_(listContent); listInquiryGroups = readOnce_(listInquiryGroups); listVoice = readOnce_(listVoice); makeupList = readOnce_(makeupList); mpCandidates = readOnce_(mpCandidates); myCoccPeer = readOnce_(myCoccPeer); myInquiries = readOnce_(myInquiries); myStaffEval = readOnce_(myStaffEval); myVoice = readOnce_(myVoice); notes = readOnce_(notes); officerReport = readOnce_(officerReport); officerSheet = readOnce_(officerSheet); overview = safeWrap_(readOnce_(overview)); plAttInit = readOnce_(plAttInit); shoutWall = readOnce_(shoutWall); squadList = readOnce_(squadList); surveyResults = readOnce_(surveyResults); taskGivers = readOnce_(taskGivers); taskList = readOnce_(taskList); taskOfficers = readOnce_(taskOfficers); taskThread = readOnce_(taskThread); tdSheet = readOnce_(tdSheet); tickInit = readOnce_(tickInit); unitDashboard = readOnce_(unitDashboard);
