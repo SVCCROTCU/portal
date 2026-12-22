@@ -288,3 +288,20 @@ if "attcheck" in open("tools/inspect.txt").read().split():  # attendance vs time
         for kk, v in sorted(res.items(), key=lambda x: -x[1]): print("   ", v, kk)
     pat = _c.Counter(_re.sub(r"\d", "#", str(r[4]))[:30] for r in SL[1:]) if SL else {}
     print("Scan Log result patterns:", dict(pat.most_common(25)))
+if "pend" in TXT:   # pending requirements reminder / TD 4 auto drop: dates and counts only
+    print("\n== pend ==")
+    td = post({"admin": "export", "key": k, "sheet": "TD Schedule"}).get("v") or []
+    for r in td[:6]: print("  TD row:", [ts(x) if isinstance(x, dict) else x for x in r[:3]])
+    a = post({"admin": "export", "key": k, "sheet": "AER"}).get("v") or []
+    acc = post({"admin": "export", "key": k, "sheet": "Accounts"}).get("v") or []
+    accs = set(str(r[0]).strip().upper() for r in acc[1:] if r)
+    if a:
+        H = {h: j for j, h in enumerate(a[0])}; g = lambda r, n: str(r[H[n]]) if n in H and H[n] < len(r) else ""
+        cad = [r for r in a[1:] if g(r, "ROLE") == "CADET"]
+        reg = [r for r in cad if g(r, "STUDENT NUMBER").strip().upper() in accs]
+        pend = [r for r in reg if not g(r, "DROP TYPE") and g(r, "STATUS") not in ("ACTIVE", "NOT REGISTERED ONLINE") and "HOLD" not in g(r, "STATUS")]
+        print("  registered cadets:", len(reg), "| pending (not active, not dropped):", len(pend), "| pending with NO hard copy (would be dropped on TD 4):", sum(1 for r in pend if g(r, "HARD COPY") != "SUBMITTED"))
+        print("  DROP TYPE counts:", dict(collections.Counter(g(r, "DROP TYPE") for r in cad if g(r, "DROP TYPE"))))
+        print("  DROPPED BY AUTO + UNOFFICIALLY DROPPED:", sum(1 for r in cad if g(r, "DROP TYPE") == "UNOFFICIALLY DROPPED"))
+    pr = post({"admin": "export", "key": k, "sheet": "Pending Reminders"}).get("v") or []
+    print("  Pending Reminders rows:", max(0, len(pr) - 1))
