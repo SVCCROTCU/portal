@@ -1,0 +1,44 @@
+commit: f67f661acea04fe3acd7f882887408812dd3df1f
+time: 2026-12-22T13:40:11Z
+build: success
+database: success
+server: success
+web: success success https://svccrotcu.github.io/portal/
+ping: {"ok":true}
+login test: {"v":{"ok":false,"msg":"Too many wrong attempts. Please wait 10 minutes and try again."}} [http 200, 3.603402s]
+{"v":{"ok":false,"msg":"Too many wrong attempts. Please wait 10 minutes and try again."}} [http 200, 2.654910s]
+{"v":[{"name":"AER","rows":919},{"name":"PERSONNEL","rows":28},{"name":"Photos","rows":1},{"name":"Accounts","rows":846},{"name":"ATTENDANCE","rows":817},{"name":"Time In-Out","rows":272},{"name":"Weekday Reports","rows":247},{"name":"Reporting Setup","rows":6},{"name":"Special Attendance","rows":309},{"name":"APTITUDE LOG","rows":375},{"name":"QUIZ-EXAM LOG","rows":1},{"name":"Confirmations","row
+--- database log
+Target: project <project>
+Finished supabase link.
+Warning: --linked is deprecated and will be removed in v4. Use --remote instead
+Target: project svcc-portal (<project>) · production
+Remote database is up to date.
+--- server log
+Warning: --project-ref is deprecated and will be removed in v4. Use --remote=<ref> instead
+Target: project svcc-portal (<project>) · production
+Confirmed by --yes: Set 3 secrets on project svcc-portal (<project>) · production
+│
+◇  Setting secrets...
+Finished supabase secrets set.
+Warning: --project-ref is deprecated and will be removed in v4. Use --remote=<ref> instead
+Target: project svcc-portal (<project>) · production
+Confirmed by --yes: Set 4 secrets on project svcc-portal (<project>) · production
+│
+◇  Setting secrets...
+Finished supabase secrets set.
+Warning: --project-ref is deprecated and will be removed in v4. Use --remote=<ref> instead
+Target: project svcc-portal (<project>) · production
+Confirmed by --yes: Set 2 secrets on project svcc-portal (<project>) · production
+│
+◇  Setting secrets...
+Finished supabase secrets set.
+Warning: --project-ref is deprecated and will be removed in v4. Use --remote=<ref> instead
+Target: project svcc-portal (<project>) · production
+Confirmed by --yes: Deploy 1 Function on project svcc-portal (<project>) · production
+Uploading asset (api): supabase/functions/api/index.ts
+Uploading asset (api): supabase/functions/api/app.js
+Uploading asset (api): supabase/functions/api/gas.js
+Uploading asset (api): supabase/functions/api/runtime.js
+Deployed Functions on project <project>: api
+You can inspect your deployment in the Dashboard: https://supabase.com/dashboard/project/<project>/functions
