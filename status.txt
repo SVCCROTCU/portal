@@ -1,0 +1,151 @@
+AER                              919
+PERSONNEL                        28
+Photos                           1
+Accounts                         846
+ATTENDANCE                       817
+Time In-Out                      272
+Weekday Reports                  247
+Reporting Setup                  6
+Special Attendance               309
+APTITUDE LOG                     375
+QUIZ-EXAM LOG                    1
+Confirmations                    1
+Announcements                    4
+Voice                            11
+Inquiries                        31
+Messages                         68
+Admins                           4
+Content                          3
+Tasks                            59
+Officer Attendance               1
+Staff Attendance                 14
+Evaluations                      1
+TS Survey                        1
+TS Eval Setup                    1
+Activity Log                     28251
+Scan Log                         557
+Notices                          528
+REGISTRAR                        749
+TD Schedule                      16
+CODES                            40
+GRADES                           555
+Roster of Cadets                 915
+List of Beneficiaries            915
+Cadet Profile                    914
+Officers & Staff                 28
+Deleted Records                  5
+Mail Queue                       188
+SLOTS                            49
+Asst Commandant Survey           1
+Sign-ups                         18
+Sign-up Setup                    2
+Hold Notices                     27
+Holidays                         1
+Registration Exceptions          1
+Lecture Attendance               1
+Lectures                         1
+Import Undo                      1
+Error Log                        1423
+Mail Opens                       1
+COCC Survey                      1
+Special Events                   1
+Task Comments                    9
+Data Lock                        1
+Makeup                           1
+Tab Seen                         607
+Broadcast                        1
+Notif Seen                       40
+Notifications                    590
+Ann Reads                        1680
+Count Snapshots                  3
+Unit Seen                        555
+Unit Survey                      1
+Commandant Survey                1
+Form Setup                       9
+TS Evaluations                   1
+Email Log                        5636
+Photo Files                      706
+Shout Reactions                  6
+Late Enrollees                   1
+
+== Tasks ==
+header: ['ID', 'CREATED', 'ASSIGNED BY', 'ASSIGNED BY SN', 'OFFICER SN', 'OFFICER NAME', 'COMPANY', 'TITLE', 'DETAILS', 'DATE ASSIGNED', 'DUE DATE', 'STATUS', 'PROGRESS', 'ACCOMPLISHMENT', 'SUBMITTED ON', 'VERIFIED BY', 'VERIFIED ON', 'REMARKS', 'PARENT ID', 'ENTERED BY', 'TEAM ID', 'TEAM ROLE', 'ACKNOWLEDGED ON']
+rows: 58 row lengths: {23: 54, 18: 4}
+  ID                 {'str': 58}
+  CREATED            {'str': 53, 'date': 5}
+  ASSIGNED BY        {'str': 58}
+  ASSIGNED BY SN     {'str': 58}
+  OFFICER SN         {'str': 58}
+  OFFICER NAME       {'str': 58}
+  COMPANY            {'empty': 12, 'str': 46}
+  TITLE              {'str': 58}
+  DETAILS            {'str': 50, 'empty': 8}
+  DATE ASSIGNED      {'str': 53, 'date': 5}
+  DUE DATE           {'str': 53, 'date': 5}
+  STATUS             {'str': 58}
+  PROGRESS           {'str': 46, 'num': 12}
+  ACCOMPLISHMENT     {'str': 36, 'empty': 22}
+  SUBMITTED ON       {'str': 31, 'empty': 27}
+  VERIFIED BY        {'str': 32, 'empty': 26}
+  VERIFIED ON        {'str': 32, 'empty': 26}
+  REMARKS            {'str': 15, 'empty': 43}
+  PARENT ID          {'empty': 49, 'str': 5, 'null': 4}
+  ENTERED BY         {'empty': 29, 'str': 25, 'null': 4}
+  TEAM ID            {'empty': 25, 'str': 29, 'null': 4}
+  TEAM ROLE          {'empty': 25, 'str': 29, 'null': 4}
+  ACKNOWLEDGED ON    {'empty': 36, 'str': 18, 'null': 4}
+ID samples (masked shape): ['xxxxxxxx:str', 'xxxxxxxx:str', 'xxxxxxxx:str', 'xxxxxxxx:str', 'xxxxxxxx:str']
+with PARENT ID: 5 parent found (as text): 5 parent found (exact): 5
+STATUS: {'VERIFIED': 32, 'IN PROGRESS': 11, 'ASSIGNED': 10, 'SUBMITTED': 5}
+TEAM ROLE: {'': 25, 'LEADER': 9, 'MEMBER': 20, 'None': 4}
+dup IDs: 0
+
+== Error Log (not SLOW, last 40, masked) ==
+by fn/type (last 400): {'markAttendance/SLOW': 8, 'login/SLOW': 14, 'existingRecord/SLOW': 261, 'myStatus/SLOW': 8, 'pollAll/SLOW': 68, '/SLOW': 23, 'calendarInfo/SLOW': 5, 'platoonView/SLOW': 1, 'tabSeen/SLOW': 1, 'staffInit/SLOW': 3, 'annInbox/SLOW': 3, 'markAttendance/SYSTEM': 3, 'submitInquiry/SLOW': 1, 'myVoice/SLOW': 1}
+d1797137940000 | addAptitude | SYSTEM | Lock timeout: another process was holding the lock for too long. | Exception: Lock timeout: another process was holding the lock for too long. |     at addAptitude (Code:####:##) |     at Code:####:## |     at __GS_INTERNAL_top
+d1797137940000 | addAptitude | SYSTEM | Lock timeout: another process was holding the lock for too long. | Exception: Lock timeout: another process was holding the lock for too long. |     at addAptitude (Code:####:##) |     at Code:####:## |     at __GS_INTERNAL_top
+d1797150600000 | markAttendance | SYSTEM | Lock timeout: another process was holding the lock for too long. | Exception: Lock timeout: another process was holding the lock for too long. |     at markAttendance (Code:####:##) |     at Code:####:## |     at __GS_INTERNAL_
+d1797150660000 | markAttendance | SYSTEM | Lock timeout: another process was holding the lock for too long. | Exception: Lock timeout: another process was holding the lock for too long. |     at markAttendance (Code:####:##) |     at Code:####:## |     at __GS_INTERNAL_
+d1797150660000 | markAttendance | SYSTEM | Lock timeout: another process was holding the lock for too long. | Exception: Lock timeout: another process was holding the lock for too long. |     at markAttendance (Code:####:##) |     at Code:####:## |     at __GS_INTERNAL_
+
+== Positions (PERSONNEL, by role) ==
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='* COMPANY , S7 , TRAINING STAFF NCO'
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='TRAINING STAFF'
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='TRAINING STAFF NCO'
+  role=OFFICER class=1ST approved=YES batt='' company='' platoon='' unit2='' position='CORPS COMMANDER'
+  role=OFFICER class=1ST approved=YES batt='' company='' platoon='' unit2='' position='CORPS EXECUTIVE OFFICER / CORPS OPERATIONS OFFICER'
+  role=OFFICER class=1ST approved=YES batt='' company='' platoon='' unit2='' position='CORPS ADJUTANT / PERSONNEL OFFICER'
+  role=OFFICER class=2ND approved=YES batt='1ST' company='ALPHA' platoon='' unit2='' position='COMPANY COMMANDER / S4 ( LOGISTICS )'
+  role=OFFICER class=2ND approved=YES batt='2ND' company='GOLF' platoon='' unit2='2ND|INDIA' position='COMPANY COMMANDER / S1 ( PERSONNEL )'
+  role=OFFICER class=2ND approved=YES batt='2ND' company='ECHO' platoon='' unit2='' position='S2 ( INTELLIGENCE ) / S7 ( CIVIL-MILITARY OPERATIONS )'
+  role=OFFICER class=2ND approved=YES batt='1ST' company='DELTA' platoon='' unit2='' position='COMPANY COMMANDER / S2 ( INTELLIGENCE ) / EXECUTIVE OFFICER'
+  role=OFFICER class=2ND approved=YES batt='1ST' company='HQ' platoon='' unit2='' position='COMPANY COMMANDER / S2 ( INTELLIGENCE ) / S7 ( CIVIL-MILITARY OPERATIONS )'
+  role=OFFICER class=2ND approved=YES batt='1ST' company='BRAVO' platoon='' unit2='' position='COMPANY COMMANDER / S1 ( PERSONNEL ) / ADJUTANT OFFICER'
+  role=OFFICER class=1ST approved=YES batt='' company='' platoon='' unit2='' position='CORPS LOGISTICS OFFICER'
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='TRAINING STAFF NCO'
+  role=OFFICER class=2ND approved=YES batt='1ST' company='CHARLIE' platoon='' unit2='' position='COMPANY COMMANDER / S4 ( LOGISTICS ) / * ( EDUCATION & DOCTRINE )'
+  role=OFFICER class=1ST approved=YES batt='' company='' platoon='' unit2='' position='CORPS CMO'
+  role=OFFICER class=1ST approved=YES batt='' company='' platoon='' unit2='' position='CORPS INTELLIGENCE OFFICER / * BATTALION COMMANDER'
+  role=OFFICER class=2ND approved=YES batt='2ND' company='FOXTROT' platoon='' unit2='' position='COMPANY COMMANDER / S3 ( OPERATIONS AND TRAINING ) / EXECUTIVE OFFICER'
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='TRAINING STAFF NCO'
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='ADMIN NCO'
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='TRAINING STAFF NCO'
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='ADMIN NCO'
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='TRAINING STAFF NCO'
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='TRAINING STAFF NCO'
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='TRAINING STAFF NCO'
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='TRAINING STAFF NCO'
+  role=STAFF class= approved=YES batt='' company='' platoon='' unit2='' position='TRAINING STAFF NCO'
+
+== pend ==
+  TD row: ['TD', 'DATE (yyyy-mm-dd)', 'TERM']
+  TD row: [1, '2026-12-13', 'Prelim']
+  TD row: [2, '', 'Prelim']
+  TD row: [3, '', 'Prelim']
+  TD row: [4, '', 'Prelim']
+  TD row: [5, '', 'Prelim']
+  registered cadets: 815 | pending (not active, not dropped): 261 | pending with NO hard copy (would be dropped on TD 4): 113
+  DROP TYPE counts: {}
+  DROPPED BY AUTO + UNOFFICIALLY DROPPED: 0
+  Pending Reminders rows: 0
+Tue Dec 22 13:39:05 UTC 2026
