@@ -288,6 +288,10 @@ function tokRestore_(ss, token) {   // the person's number from a signed token w
   try { if (CacheService.getScriptCache().get('X|' + token)) return ''; } catch (e1) {}
   var a = acct_(ss, sn); if (!a || !a.HASH || tokSig_(sn, p[1], p[2], a.HASH) !== p[3]) return ''; return sn;
 }
+// An account that is not official yet (a cadet whose status is not ACTIVE, or an officer / staff the Admin has not approved) can only open its own status, profile, forms and inquiries.
+var API_FN_ = '', PEND_MSG_ = 'This opens once your registration is complete and you are official. See your status in My Profile.';
+var PEND_OK_ = { myStatus: 1, getProfile: 1, changePassword: 1, savePhoto: 1, removePhoto: 1, getPhotos: 1, formFile: 1, overview: 1, calendarInfo: 1, submitInquiry: 1, myInquiries: 1, cadetFollowUp: 1, cancelInquiry: 1, notes: 1, notesSeen: 1, badges: 1, pollAll: 1, tabSeen: 1, lockInfo: 1 };
+function setReq_(fn) { API_FN_ = String(fn || ''); }   // the server says which function the page asked for
 function who_(token) {
   var cc = CacheService.getScriptCache(), v = token ? cc.get('T|' + token) : '', sn = '', ss0 = null;
   if (v) { var pv = String(v).split('|'); sn = pv[0]; if (!(Date.now() - Number(pv[1] || 0) < 1800000)) { try { cc.put('T|' + token, sn + '|' + Date.now(), 21600); } catch (e0) {} } }   // an active person stays logged in
@@ -299,6 +303,8 @@ function who_(token) {
   u.staff = (u.role === 'STAFF' && u.approved) || u.admin;                              // approved Training Staff and Admin: see and encode for ALL units
   u.approver = u.admin;
   u.full = u.staff || (u.role === 'OFFICER' && u.cls === '1ST' && u.approved);          // 1st Class officers also see and encode for ALL units; 2nd Class only their own company (or one they help)
+  u.pend = u.role === 'CADET' ? String(u.STATUS || '').trim().toUpperCase() !== 'ACTIVE' : !u.approved;
+  if (u.pend && API_FN_ && !PEND_OK_[API_FN_]) throw new Error(u.role === 'CADET' ? PEND_MSG_ : 'Your account is waiting for approval by the Admin. Please try again later.');
   return { ss: ss, u: u };
 }
 // PERSONNEL tab, RANK column (dropdown). The rank is the part of the NAME before the last name, in PERSONNEL and in Accounts (login header, profile, emails).
@@ -348,11 +354,9 @@ function need_(token) {
 }
 function login(sn, pw) {
   sn = String(sn || '').trim().toUpperCase(); pw = String(pw || '');
-  var c = CacheService.getScriptCache(), k = 'F|' + sn, n = Number(c.get(k) || 0);
-  if (n >= 5) return { ok: false, msg: 'Too many wrong attempts. Please wait 10 minutes and try again.' };
+  // wrong passwords are counted in index.ts (per person and per connection), so a stranger cannot lock somebody else out
   var ss = ss_(); try { syncAdmins_(ss); } catch (e0) {} var a = acct_(ss, sn);
-  if (!a || hash_(a.SALT, pw) !== a.HASH) { c.put(k, String(n + 1), 600); return { ok: false, msg: 'Wrong username or password.' }; }
-  c.remove(k);
+  if (!a || hash_(a.SALT, pw) !== a.HASH) return { ok: false, msg: 'Wrong username or password.' };
   if (a.ROLE === 'CADET') { try { var pb = person_(ss, sn); if (pb._row && String(pb['CADET TYPE'] || '').toUpperCase() === 'RETURNEE' && SY_START_ && snYear_(sn) >= SY_START_ && !regExc_(ss, sn)) return { ok: false, msg: 'Your registration is on hold: a Student Number of ' + snYear_(sn) + ' cannot be a Returnee. Please coordinate with the DMST office.' }; } catch (eb) {} }
   if (a.ROLE === 'CADET') { try { var w4 = yr4Why_(ss, sn); if (w4) return { ok: false, msg: 'Your registration is on hold: the records show you may be graduating (4th year) this school year. Per the school memo, graduating students and students on OJT cannot take ROTC / NSTP. Please coordinate with the DMST office.' }; } catch (e4) {} }   // possible 4th year: blocked too, even when already active, until the office encodes an exception (Allow)
   ss.getSheetByName('Accounts').getRange(a._row, ci_(ACC, 'LAST LOGIN')).setValue(stamp_());
@@ -385,8 +389,8 @@ function forgotPassword(sn, email) {
   sn = String(sn || '').trim().toUpperCase(); email = String(email || '').trim().toLowerCase();
   var c = CacheService.getScriptCache(), k = 'FP|' + sn, n = Number(c.get(k) || 0), gen = { ok: true, msg: 'If the number and email match an account, a link to create a new password was sent to that email (it works for 1 hour). Check your spam folder too.' };
   if (n >= 3) return { ok: false, msg: 'Too many requests. Please try again in an hour.' };
-  c.put(k, String(n + 1), 3600);
   var ss = ss_(), a = acct_(ss, sn); if (!a || String(a.EMAIL).trim().toLowerCase() !== email) return gen;
+  c.put(k, String(n + 1), 3600);
   var tk = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8), url = portalUrl_() + (portalUrl_().indexOf('?') < 0 ? '?' : '&') + 'reset=' + tk;
   try { sendMail_({ to: a.EMAIL, name: UNIT, subject: UNIT + ': Create a new password', htmlBody: mailShell_(a.NAME, '<p>You asked to reset your password. Click the button below to create a <b>new password</b>. The link works once and expires in 1 hour.</p><p><a href="' + url + '" style="background:#1f3a2e;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block">Create my new password</a></p><p style="font-size:12px;color:#666">If the button does not work, copy this link into your browser:<br>' + esc_(url) + '</p><p>If you did not ask for this, ignore this email; your current password still works.</p>') }); }
   catch (e) { return { ok: false, msg: 'We could not send the email right now (the daily email limit may be used up). Please see the Admin, who can give you the link personally.' }; }
@@ -399,7 +403,7 @@ function resetWithToken(tk, newPw) {
   if (!sn) return { ok: false, msg: 'This link has expired or was already used. Please use Forgot your password again.' };
   if (newPw.length < 6) return { ok: false, msg: 'New password must be at least 6 characters.' };
   var ss = ss_(), a = acct_(ss, sn); if (!a) return { ok: false, msg: 'Account not found.' };
-  setPw_(ss, a._row, newPw); c.remove('RP|' + tk); c.remove('F|' + sn);
+  setPw_(ss, a._row, newPw); c.remove('RP|' + tk);
   log_(ss, 'PASSWORD', a.NAME, 'New password created through the reset link (' + sn + ')');
   return { ok: true, sn: sn, msg: 'Your new password is saved. You can log in now.' };
 }
@@ -717,6 +721,7 @@ function submitRegistration(d) {
       if (!UNITS[b] || UNITS[b].indexOf(co) < 0 || (role === 'CADET' && pltReg_(co).indexOf(p) < 0)) return { ok: false, msg: role === 'CADET' ? 'Please choose your Battalion, Company and Platoon (or tick "Assign my unit for me").' : 'Please choose your Battalion and Company.' };
       if (role === 'CADET' && b === '2ND' && !(ex && !ex['DROP TYPE'] && ex.BATTALION === '2ND') && firstSlot_(c, d.GENDER)) return { ok: false, msg: 'The 1st Battalion still has vacant slots. The 2nd Battalion opens only when the 1st Battalion is full. Please choose a company in the 1st Battalion or tick "Assign my unit for me".' };
       if (role === 'CADET' && d.GENDER === 'FEMALE' && co !== 'HQ' && co !== 'COCC' && p !== '3RD') return { ok: false, msg: 'Female cadets are assigned to the 3RD platoon of their company. Please choose the 3RD platoon or tick "Assign my unit for me".' };
+      if (role === 'CADET' && (b === 'COCC' || co === 'COCC' || p === 'COCC') && !(ex && isCocc_(ex))) return { ok: false, msg: 'COCC cannot be chosen online. Please choose a company; the Admin will move you to COCC.' };
       if (role === 'CADET' && full_(c, b, co, p, d.GENDER)) return { ok: false, msg: co === 'HQ' ? (p === 'USHERETTES' ? 'Usherettes slots for ' + (d.GENDER === 'FEMALE' ? 'female' : 'male') + ' cadets are already full (' + USH_EACH + ' each).' : p + ' platoon is already full (' + HQ_CAP[p] + ' cadets). Please choose another platoon.') : co + ' Company ' + p + ' Platoon is already full (' + PLATOON_CAP + ' cadets). Please choose another platoon.' };
     }
     if (role === 'CADET') { var rsx = regSec_(ss)[normSn_(d.SN)]; if (rsx) d.SECTION = rsx; } // the registrar's section code wins
@@ -783,8 +788,17 @@ function photosToFiles_(max) {
   return { moved: done, left: left };
 }
 // Photos of the people shown in a chat thread or list (one call, only the ones asked for).
-function getPhotos(token, sns) {
-  var w = who_(token), out = {}; (sns || []).slice(0, 40).forEach(function (x) { var k = String(x || '').toUpperCase(); if (k && !(k in out)) out[k] = getPhoto_(w.ss, k); }); return out;
+function getPhotos(token, sns) {   // a cadet sees his or her own photo, the officers and staff, and the cadets of the same platoon (a Platoon Leader: also the platoon he or she leads and the other COCC cadets)
+  var w = who_(token), u = w.u, out = {}, me = normSn_(u.sn), hide = u.role === 'CADET' && !u.pend ? phHide_(w.ss, u) : null;
+  (sns || []).slice(0, 40).forEach(function (x) { var k = String(x || '').toUpperCase(), n = normSn_(k); if (!k || k in out) return; out[k] = n === me || (!u.pend && !(hide && hide[n])) ? getPhoto_(w.ss, k) : ''; }); return out;
+}
+function phHide_(ss, u) {   // the cadets whose photo this cadet may not open
+  var h = {}, cc = isCocc_(u), l = cc ? String(u['COCC LEADS'] || '').split('/').map(function (x) { return x.trim().toUpperCase(); }) : [];
+  objs_(ss.getSheetByName('AER'), AH).forEach(function (r) {
+    var same = u.PLATOON && r.BATTALION === u.BATTALION && r.COMPANY === u.COMPANY && r.PLATOON === u.PLATOON, led = l[0] && l[1] && r.COMPANY === l[0] && r.PLATOON === l[1];
+    if (!same && !led && !(cc && isCocc_(r))) h[normSn_(r['STUDENT NUMBER'])] = 1;
+  });
+  return h;
 }
 function savePhoto(token, data) {
   var w = who_(token); if (!putPhoto_(w.ss, w.u.sn, data)) return { ok: false, msg: 'The photo is not valid or is too big. Please choose another photo.' };
@@ -1817,7 +1831,7 @@ function updateGrades_(ss) {
 // ---------- cadet view ----------
 function ackKey_(term) { return term; }
 function myStatus(token) {
-  var w = who_(token), ss = w.ss, u = w.u, o = { pleader: isCocc_(u), squad: u.SQUAD || '', sqRole: u['SQUAD ROLE'] || '', leader: u['SQUAD LEADER'] === 'YES' && !!u.SQUAD, photo: getPhoto_(w.ss, u.sn), sn: u.sn, name: u.name, role: u.role, unit: u.role === 'CADET' ? u.BATTALION + ' Battalion, ' + u.COMPANY + ' Company, ' + u.PLATOON + ' Platoon' : '', email: u.EMAIL, sem: SEM_LABEL, unitName: UNIT_FULL };
+  var w = who_(token), ss = w.ss, u = w.u, o = { pleader: isCocc_(u) && !u.pend, squad: u.SQUAD || '', sqRole: u['SQUAD ROLE'] || '', leader: u['SQUAD LEADER'] === 'YES' && !!u.SQUAD && !u.pend, photo: getPhoto_(w.ss, u.sn), sn: u.sn, name: u.name, role: u.role, unit: u.role === 'CADET' ? u.BATTALION + ' Battalion, ' + u.COMPANY + ' Company, ' + u.PLATOON + ' Platoon' : '', email: u.EMAIL, sem: SEM_LABEL, unitName: UNIT_FULL };
   if (u.role !== 'CADET') return o;
   o.ctype = u['CADET TYPE'] || ''; o.reg = u.REGISTRAR; o.hardcopy = u['HARD COPY'] === 'SUBMITTED'; o.official = u.STATUS === 'ACTIVE'; o.statusText = u.STATUS;
   if (!o.official) return o;
@@ -1960,6 +1974,7 @@ function annOut_(a) { return { id: a.ID, on: tsx_(a.TIMESTAMP), type: a.TYPE, sc
 // Dashboard overview for a cadet: published announcements for them. Shout-outs have their own page (shoutWall).
 function overview(token) {
   var w = who_(token), ss = w.ss, u = w.u;
+  if (u.pend) return { announcements: [], inCharge: [], chain: [], pend: true };
   var rdA = annIdsRead_(ss, String(u.sn).toUpperCase()), suM = suMap_(ss, String(u.sn).toUpperCase()), ntM = annNtMap_(ss, u.sn), anns = objs_(sh_(ss, 'Announcements', ANN_HEAD), ANN_HEAD).filter(function (a) { return annSeen_(a, u); }).reverse().slice(0, 15).map(function (a) { var o = annOut_(a); o.read = !!rdA[a.ID]; o.su = suOut_(suM[a.ID]); return annNtAdd_(o, ntM); });
   var cc = u.COMPANY, cb = u.BATTALION, cp = u.PLATOON;
   if (isCocc_(u)) { var ld = String(u['COCC LEADS'] || '').split('/').map(function (x) { return x.trim().toUpperCase(); }); if (!COMP2B_) { COMP2B_ = {}; Object.keys(UNITS).forEach(function (b2) { UNITS[b2].forEach(function (c2) { COMP2B_[c2] = b2; }); }); } if (ld[0] && COMP2B_[ld[0]]) { cc = ld[0]; cb = COMP2B_[ld[0]]; cp = ''; } }
@@ -3128,6 +3143,7 @@ function calendarInfo(token) {
   try { var hs = sh_(ss, 'Holidays', HOL_HEAD); fixHead_(hs, HOL_HEAD); objs_(hs, HOL_HEAD).forEach(function (r) { var d = dobNorm_(r.DATE); if (d && r.NAME) hol.push({ date: d, name: String(r.NAME), type: String(r.TYPE || 'School holiday'), custom: true }); }); } catch (e) {}
   var eidSet = hol.some(function (h) { return h.custom && /eid/i.test(h.name); }); if (eidSet) hol = hol.filter(function (h) { return h.custom || h.name.indexOf('tentative') < 0; });
   hol = hol.filter(function (h) { return h.date.slice(0, 7) >= t.slice(0, 7) && h.date <= '2027-06-30'; }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  if (u.pend) return { today: t, holidays: hol, birthdaysToday: [], birthdays: [], full: false, canEdit: false };
   var seen = {}, B = [], isAdm = !!u.admin, full = u.staff || u.role === 'OFFICER', md = t.slice(5), mm = t.slice(5, 7), nx = ('0' + ((+mm % 12) + 1)).slice(-2);
   var people = objs_(ss.getSheetByName('AER'), AH).concat(objs_(pers_(ss), AH));
   people.forEach(function (r) {
@@ -4228,7 +4244,7 @@ function notes(token) { return notesOf_(who_(token)); }
 function notesOf_(w) {   // kept 45 seconds per person (the 1-minute check read the whole Notifications sheet every time)
   var u = w.u, sn = String(u.sn).toUpperCase(), cc = null, ck = 'NT|' + sn; try { cc = CacheService.getScriptCache(); var h = cc.get(ck); if (h) return JSON.parse(h); } catch (e0) {}
   var seen = seenOf_(w.ss, sn).at, L = [];
-  vals_(sh_(w.ss, 'Notifications', NOTE_HEAD)).forEach(function (r) { if (noteFor_(r[2], u)) { var on = tsx_(r[1]); L.push({ id: r[0], on: on, type: r[3], title: r[4], text: r[5], tab: r[6], isNew: on > seen }); } });
+  vals_(sh_(w.ss, 'Notifications', NOTE_HEAD)).forEach(function (r) { if (u.pend ? String(r[2]).toUpperCase() === sn : noteFor_(r[2], u)) { var on = tsx_(r[1]); L.push({ id: r[0], on: on, type: r[3], title: r[4], text: r[5], tab: r[6], isNew: on > seen }); } });
   L.sort(function (a, b) { return a.on < b.on ? 1 : -1; }); L = L.slice(0, 40);
   var res = { list: L, newCount: L.filter(function (x) { return x.isNew; }).length }; try { if (cc) cc.put(ck, JSON.stringify(res), 45); } catch (e1) {} return res;
 }
@@ -4268,13 +4284,13 @@ function badgesOf_(w, fresh) {
   if (u.role === 'OFFICER') o.tasks = T.filter(function (r) { return String(r['OFFICER SN']).toUpperCase() === sn && r.STATUS !== 'VERIFIED' && r.STATUS !== 'SUBMITTED' && r.STATUS !== 'CANCELLED' && (r.STATUS === 'ASSIGNED' || r.STATUS === 'RETURNED' || String(r['DUE DATE']).slice(0, 10) < td); }).length;
   if (u.staff) o.tasks += T.filter(function (r) { return r.STATUS === 'SUBMITTED' && (!r['PARENT ID'] || String(r['ASSIGNED BY SN']).toUpperCase() === sn); }).length;
   else if (u.role === 'OFFICER') o.tasks += T.filter(function (r) { return r.STATUS === 'SUBMITTED' && r['PARENT ID'] && String(r['ASSIGNED BY SN']).toUpperCase() === sn; }).length;
-  if (u.role === 'CADET' || u.role === 'OFFICER') { var rd = annIdsRead_(ss, sn); o.ann = annVisible_(ss, u).filter(function (a) { return !rd[a.ID]; }).length; }
+  if (!u.pend && (u.role === 'CADET' || u.role === 'OFFICER')) { var rd = annIdsRead_(ss, sn); o.ann = annVisible_(ss, u).filter(function (a) { return !rd[a.ID]; }).length; }
   if (u.staff) o.ann += objs_(sh_(ss, 'Announcements', ANN_HEAD), ANN_HEAD).filter(function (a) { return annCanReview_(a, u); }).length;
   if (u.role === 'OFFICER') o.eval = evalPending_(ss, sn) ? 1 : 0;
   if (u.staff) o.makeup = objs_(sh_(ss, 'Makeup', MK_HEAD), MK_HEAD).filter(function (r) { return r.STATUS === 'REQUESTED'; }).length;
   if (u.staff || (u.role === 'OFFICER' && u.approved)) { try { o.rp = repRows_(ss).filter(function (r) { return r.STATUS === 'OK' && !r['APPROVED BY'] && repCan_(u, r); }).length; } catch (e5) { o.rp = 0; } }
   try { var sm = tabSeenGet_(ss, sn); o.help = helpBadge_(ss, u, sn, sm[u.role === 'CADET' ? 'hi' : 'cn']); o.voice = voiceBadge_(ss, w, u, sn, sm.vc); } catch (e3) { o.help = 0; o.voice = 0; }
-  var b = activeBroadcast_(ss); if (b && !annIdsRead_(ss, sn)['B' + b.ID]) o.banner = { id: 'B' + b.ID, title: b.TITLE, body: b.BODY, on: tsx_(b.TIMESTAMP) };
+  var b = activeBroadcast_(ss); if (b && !u.pend && !annIdsRead_(ss, sn)['B' + b.ID]) o.banner = { id: 'B' + b.ID, title: b.TITLE, body: b.BODY, on: tsx_(b.TIMESTAMP) };
   try { cc.put(ck, JSON.stringify(o), 45); } catch (e2) {} return o;
 }
 // who read an announcement (Training Staff, Admin, or the one who wrote it)
