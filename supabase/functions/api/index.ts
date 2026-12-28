@@ -125,9 +125,46 @@ const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { sta
 const msg = (e: any) => String((e && e.message) || e).replace(/^.*Error:\s*/, '');
 
 async function call(fn: string, args: unknown[]) {
-  const out = await runner.run((inst: any) => inst.fns[fn].apply(null, args));
+  const out = await runner.run((inst: any) => { inst.fns.setReq_(fn); return inst.fns[fn].apply(null, args); });
   if (out.error) return { e: msg(out.error) };
   return { v: out.result === undefined ? null : out.result };
+}
+
+// ---------- limits (guessing passwords, fake registrations) ----------
+// Each counter is one gs_kv row (scope R) raised in a single statement, so many requests at the same moment are all counted.
+async function bump(k: string, sec: number) {
+  const [r] = await sql`insert into gs_kv (scope, k, v, exp) values ('R', ${k}, '1', now() + ${sec} * interval '1 second') on conflict (scope, k) do update set
+    v = case when gs_kv.exp < now() then '1' else (gs_kv.v::int + 1)::text end, exp = case when gs_kv.exp < now() then excluded.exp else gs_kv.exp end returning v`;
+  return Number(r.v);
+}
+const unbump = (k: string) => sql`update gs_kv set v = greatest(gs_kv.v::int - 1, 0)::text where scope = 'R' and k = ${k}`;
+const clientIp = (req: Request) => (req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0] || '').trim().slice(0, 60);
+const no = (m: string) => ({ v: { ok: false, msg: m } });
+async function limited(fn: string, args: any[], ip: string): Promise<any> {
+  const user = (x: unknown) => String(x ?? '').normalize('NFC').toUpperCase().replace(/[.'’`\s]/g, '').slice(0, 60);
+  if (fn === 'login') { // 5 wrong passwords per person from one connection; 30 per person and 100 per connection in all
+    const u = user(args[0]), one = 'L|' + u + '|' + ip, all = 'A|' + u, conn = 'I|' + ip, wait = no('Too many wrong attempts. Please wait 10 minutes and try again.');
+    if (await bump(one, 600) > 5) return wait;
+    if (await bump(all, 600) > 30) return wait;
+    if (ip && await bump(conn, 600) > 100) return wait;
+    const r: any = await call(fn, args);
+    if (r.v && r.v.ok) { await sql`delete from gs_kv where scope = 'R' and k in (${one}, ${all})`; if (ip) await unbump(conn); }
+    else if (!(r.v && /^Wrong /.test(String(r.v.msg)))) { await unbump(one); await unbump(all); if (ip) await unbump(conn); } // on hold or a server problem: not a wrong password
+    return r;
+  }
+  if (fn === 'submitRegistration') { // saved registrations: 20 an hour from one connection, 100 a day in all
+    if (ip && await bump('T|' + ip, 3600) > 120) return no('Too many tries from this connection. Please try again in an hour.');
+    const conn = 'G|' + ip, all = 'GA', full = no('Too many registrations right now. Please try again later or see the DMST office.');
+    if (ip && await bump(conn, 3600) > 20) { await unbump(conn); return full; }
+    if (await bump(all, 86400) > 100) { await unbump(all); if (ip) await unbump(conn); return full; }
+    const r: any = await call(fn, args);
+    if (!(r.v && r.v.ok)) { await unbump(all); if (ip) await unbump(conn); }
+    return r;
+  }
+  if ((fn === 'forgotPassword' || fn === 'cadetLookup' || fn === 'resetWithCode') && ip && await bump(fn + '|' + ip, 3600) > 40) return no('Too many tries from this connection. Please try again in an hour.');
+  const r: any = await call(fn, args);
+  if ((fn === 'resetWithToken' || fn === 'resetWithCode') && r.v && r.v.ok && r.v.sn) { const u = user(r.v.sn); await sql`delete from gs_kv where scope = 'R' and (k = ${'A|' + u} or starts_with(k, ${'L|' + u + '|'}))`; }
+  return r;
 }
 
 // Admin Officer (or the setup key) only: import / export whole tabs
@@ -326,7 +363,7 @@ async function cron() {
       } else keep.push(x);
     }
     if (changed) await t`insert into gs_kv (scope, k, v) values ('P', '__TRIGGERS', ${JSON.stringify(keep)}) on conflict (scope, k) do update set v = excluded.v`;
-    await t`delete from gs_kv where scope = 'C' and exp < now()`;
+    await t`delete from gs_kv where scope in ('C', 'R') and exp < now()`;
   });
   const res: Record<string, string> = {};
   for (const h of [...new Set(due)]) { if (!FNS.includes(h)) continue; const r = await call(h, [{}]); res[h] = r.e ? 'error: ' + r.e : 'ok'; }
@@ -358,7 +395,7 @@ Deno.serve(async (req: Request) => {
     if (b.admin) return json(await admin(b));
     const fn = String(b.fn || ''), args = Array.isArray(b.args) ? b.args : [];
     if (!PUBLIC.has(fn)) return json({ e: 'Not allowed.' });
-    return json(await call(fn, args));
+    return json(await limited(fn, args, clientIp(req)));
   } catch (e) {
     console.error(e);
     return json({ e: msg(e) });
