@@ -2422,6 +2422,8 @@ function pendRemindOn_(ss) { var d = tds_(ss)[PEND_FROM_TD - 1]; return !!d && t
 function pendRemindList_(ss) { var accs = acctSet_(ss); return cadets_(ss, false).filter(function (r) { return r.STATUS !== 'ACTIVE' && r.STATUS !== 'NOT REGISTERED ONLINE' && !/ADMIN HOLD/.test(String(r.STATUS)) && !!accs[String(r['STUDENT NUMBER']).toUpperCase()]; }); }
 function pendSent_(ss) { var s = ss.getSheetByName('Pending Reminders'), m = {}; if (s && s.getLastRow() > 1) s.getRange(2, 1, s.getLastRow() - 1, 2).getValues().forEach(function (r) { m[normSn_(r[0])] = String(r[1]); }); return m; }
 function pendDeadline_(ss) { var t = tds_(ss), n = today_(); if (t[PEND_DROP_TD - 1] && t[PEND_DROP_TD - 1] > n) return { n: PEND_DROP_TD, date: t[PEND_DROP_TD - 1] }; for (var i = 0; i < t.length; i++) if (t[i] && t[i] > n) return { n: i + 1, date: t[i] }; return null; }   // the first TD after today (on a TD day, the next one)
+// When the absence warning (kind 'ABS') or the drop email (kind 'DROP') went out, per cadet: read from the Notices tab, where runNotices_ writes each one once.
+function noticeSent_(ss, kind) { var s = ss.getSheetByName('Notices'), m = {}; if (s) vals_(s).forEach(function (r) { var k = String(r[0]).split('|'); if (k[0] === kind && k.length === 2) m[normSn_(k[1])] = String(r[1]); }); return m; }
 function pendMailOk_(r) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(r.EMAIL || '').trim()); }
 function pendRemindMail_(r, td) {
   var need = pendWhy_(r), hc = need.indexOf('HARD COPY') >= 0, li = [];
@@ -2566,12 +2568,12 @@ function summary(token, sc) {
 // Company / Platoon dashboard (Cadet Officer) and Training Day monitoring (Training Staff / Admin): attendance % per TD, per platoon, and who is warned or dropped.
 function unitDashboard(token, sc) {
   var w = need_(token), f = scope_(w, sc), c = ctx_(w.ss), all = cadets_(w.ss, false).filter(f), off = all.filter(function (r) { return r.STATUS === 'ACTIVE'; });
-  var perTd = [], pl = {}, cm = {}, warned = [], dropped = [], tp = 0, ta = 0;
+  var perTd = [], pl = {}, cm = {}, warned = [], dropped = [], tp = 0, ta = 0, mW = noticeSent_(w.ss, 'ABS'), mD = noticeSent_(w.ss, 'DROP');
   for (var i = 0; i < 15; i++) perTd.push({ td: i + 1, date: c.tds[i], present: 0, absent: 0, total: 0, pct: null });
   off.forEach(function (r) {
     var sn = r['STUDENT NUMBER'], g = calc_(c, sn), k = r.BATTALION + ' / ' + r.COMPANY + ' / ' + r.PLATOON, o = pl[k] = pl[k] || { name: k, company: r.BATTALION + ' / ' + r.COMPANY, cadets: 0, present: 0, absent: 0, perTd: [] };
     o.cadets++; var unit = r.COMPANY + ' / ' + r.PLATOON, oc = cm[r.COMPANY] = cm[r.COMPANY] || { name: r.COMPANY, cadets: 0, present: 0, absent: 0, perTd: [] }; oc.cadets++;
-    if (g.dropped) dropped.push({ sn: sn, name: r.NAME, unit: unit, abs: g.abs }); else if (g.warned) warned.push({ sn: sn, name: r.NAME, unit: unit, abs: g.abs });
+    if (g.dropped) dropped.push({ sn: sn, name: r.NAME, unit: unit, abs: g.abs, em: pendMailOk_(r), sent: mD[normSn_(sn)] || '' }); else if (g.warned) warned.push({ sn: sn, name: r.NAME, unit: unit, abs: g.abs, em: pendMailOk_(r), sent: mW[normSn_(sn)] || '' });
     (c.att[sn] || []).forEach(function (x, j) {
       var isP = x === 'P' || x === 'L' || x === 'M', isA = x === 'A'; if (!isP && !isA) return;
       o.perTd[j] = o.perTd[j] || { p: 0, a: 0 }; oc.perTd[j] = oc.perTd[j] || { p: 0, a: 0 };
